@@ -1,0 +1,52 @@
+name: Find Problem
+
+on:
+  workflow_dispatch:
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.3.0
+          use-dotnet: false
+          include-templates: true
+
+      - name: Android setup
+        run: |
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore "$HOME/debug.keystore" -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/debug.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+
+      - name: Test each item
+        run: |
+          mkdir -p build
+          try() {
+            ( cd bis && godot --headless --import >/dev/null 2>&1; godot --headless --export-debug "Android" ../build/t.apk >/dev/null 2>&1 )
+            if [ -f build/t.apk ]; then echo "OK    $1"; else echo "FAIL  $1"; fi
+            rm -f build/t.apk
+          }
+          fresh() {
+            rm -rf bis && mkdir bis
+            cp project.godot export_presets.cfg icon.svg bis/
+            printf '[gd_scene format=3]\n\n[node name="Main" type="Node3D"]\n' > bis/main.tscn
+          }
+
+          fresh
+          try "BASE (real project.godot + khaali scene)"
+
+          find . -maxdepth 1 -mindepth 1 -printf '%f\n' | grep -v -E '^(\.git|\.github|\.godot|\.gitignore|build|bis|project\.godot|export_presets\.cfg|icon\.svg)$' | while read -r item; do
+            fresh
+            cp -r "$item" bis/
+            try "$item"
+          done
