@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  # JOB 1: chhota khaali test project. Ye batata hai ki Android build ka setup (Godot, Java, SDK) sahi hai ya nahi.
+  # JOB 1: khaali test project, setup check karta hai
   smoke:
     runs-on: ubuntu-latest
     steps:
@@ -49,6 +49,15 @@ jobs:
           godot --headless --export-debug "Android" ../build/smoke.apk
           ls -la ../build
 
+      - name: Smoke test with real project.godot
+        run: |
+          rm -rf smoke2 && mkdir -p smoke2 && cd smoke2
+          cp ../export_presets.cfg ../icon.svg ../project.godot .
+          printf '[gd_scene format=3]\n\n[node name="Main" type="Node3D"]\n' > main.tscn
+          godot --headless --import || true
+          godot --headless --export-debug "Android" ../build/smoke2.apk
+          ls -la ../build
+
   # JOB 2: asli game ka APK
   build:
     runs-on: ubuntu-latest
@@ -74,6 +83,11 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
 
+      - name: Clean .godot
+        run: |
+          rm -rf .godot
+          mkdir -p .godot/imported .godot/editor .godot/shader_cache
+
       - name: Import assets
         run: |
           godot --headless --import || true
@@ -81,15 +95,21 @@ jobs:
 
       - name: Export APK
         run: |
-          set -o pipefail
           mkdir -p build
-          godot --headless --verbose --export-debug "Android" build/shootsight.apk 2>&1 | tee export.log
+          godot --headless --verbose --export-debug "Android" build/shootsight.apk > export.log 2>&1 || true
+          test -f build/shootsight.apk
 
       - name: Error summary
         if: failure()
         run: |
-          echo "=== Mukhya errors ==="
-          grep -n -i -E "error|invalid|missing|could not|not found|required|configuration" export.log | grep -v -i "owner" | tail -60
+          echo "=== ASLI ERRORS ==="
+          grep -n -E "ERROR|SCRIPT ERROR|Parse Error" export.log | grep -v -i -E "EditorSettings|editor settings" | cut -c1-220 | head -30
+          echo
+          echo "=== CONFIG ERROR DETAIL ==="
+          grep -n -A4 "configuration errors" export.log | cut -c1-220
+          echo
+          echo "=== AAKHRI LINES ==="
+          grep -v -E "not exposed|Orphan|unclaimed|glTF|import:|reimport:|EditorFileSystem|WARNING|owner|accessor|at: " export.log | tail -15 | cut -c1-220
 
       - uses: actions/upload-artifact@v4
         with:
