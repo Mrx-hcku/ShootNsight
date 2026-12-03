@@ -8,54 +8,51 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: barichello/godot-ci:4.3
+    env:
+      GODOT_VERSION: "4.3"
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Godot and Android
+      - name: Install Godot and export templates
         run: |
-          export HOME=/root
-          git config --global --add safe.directory "*" || true
+          wget -q https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          wget -q https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates
+          unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz -d tpl
+          mv tpl/templates ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          rm -rf tpl *.zip *.tpz
+
+      - name: Setup Android
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | $SDKM --licenses > /dev/null || true
+          $SDKM "platform-tools" "build-tools;34.0.0" "platforms;android-34" || true
+
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
+            -keystore $HOME/debug.keystore -storepass android \
+            -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+
+          # editor settings generate karo, phir Android paths add karo
           mkdir -p build
-
-          # Android SDK pieces Godot 4.3 needs
-          export ANDROID_HOME=/usr/lib/android-sdk
-          SDKM=$(find $ANDROID_HOME -name sdkmanager -type f | head -1)
-          yes | $SDKM --sdk_root=$ANDROID_HOME --licenses > /dev/null || true
-          $SDKM --sdk_root=$ANDROID_HOME "platform-tools" "build-tools;34.0.0" "platforms;android-34" "cmdline-tools;latest" || true
-
-          # Debug keystore
-          rm -f /root/debug.keystore
-          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore /root/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
-
-          JAVA_HOME_GUESS=$(dirname $(dirname $(readlink -f $(which java))))
-          echo "JAVA_HOME=$JAVA_HOME_GUESS" >> "$GITHUB_ENV"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-
-          # Editor settings
-          mkdir -p /root/.config/godot
-          cat > /root/.config/godot/editor_settings-4.3.tres <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
+          godot --headless --editor --quit || true
+          SETTINGS=$HOME/.config/godot/editor_settings-4.3.tres
+          cat >> $SETTINGS <<EOF
           export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/java_sdk_path = "$JAVA_HOME_GUESS"
-          export/android/debug_keystore = "/root/debug.keystore"
+          export/android/java_sdk_path = "$JAVA_HOME_17_X64"
+          export/android/debug_keystore = "$HOME/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
 
       - name: Import assets
         run: |
-          export HOME=/root
-          godot --headless --editor --quit || true
           godot --headless --editor --quit || true
 
       - name: Export APK
         run: |
-          export HOME=/root
           godot --headless --export-debug "Android" build/shootsight.apk
 
       - uses: actions/upload-artifact@v4
