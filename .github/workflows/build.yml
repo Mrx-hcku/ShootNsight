@@ -34,7 +34,7 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
-          # Editor settings (do NOT delete these later)
+          # Editor settings
           mkdir -p /root/.config/godot
           cat > /root/.config/godot/editor_settings-4.3.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
@@ -50,8 +50,8 @@ jobs:
       - name: Import assets
         run: |
           export HOME=/root
-          godot --headless --import || true
-          godot --headless --import
+          godot --headless --editor --quit || true
+          godot --headless --editor --quit || true
 
       - name: Export APK
         run: |
