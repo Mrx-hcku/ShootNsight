@@ -31,8 +31,32 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=/root/debug.keystore" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
-          echo "Java: $JAVA_HOME_GUESS"
+
+          # export templates: sahi jagah pe hain ya nahi, nahi to dhundo / download karo
+          TPL=/root/.local/share/godot/export_templates/4.3.stable
+          if [ ! -f "$TPL/android_debug.apk" ]; then
+            FOUND=$(find / -name android_debug.apk -not -path "/proc/*" 2>/dev/null | head -1)
+            echo "template mila: $FOUND"
+            if [ -n "$FOUND" ]; then
+              mkdir -p "$TPL"
+              cp -r "$(dirname "$FOUND")"/. "$TPL"/
+            else
+              echo "template nahi mila, download kar raha hu"
+              wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz -O /tmp/t.tpz
+              unzip -q /tmp/t.tpz -d /tmp/t
+              mkdir -p "$TPL"
+              cp -r /tmp/t/templates/. "$TPL"/
+            fi
+          fi
+
+          echo "=== INFO ==="
+          ls -la "$TPL" | head -30
+          echo "--- SDK ---"
           ls /usr/lib/android-sdk
+          echo "--- JAVA ---"
+          echo "$JAVA_HOME_GUESS"
+          java -version 2>&1 | head -2
+          javac -version 2>&1 | head -2
 
       - name: Import assets
         run: |
@@ -40,7 +64,6 @@ jobs:
           godot --headless --import || true
           godot --headless --import || true
           rm -f /root/.config/godot/editor_settings-*.tres
-          ls -la .godot .godot/imported | head -40
 
       - name: Export APK
         run: |
