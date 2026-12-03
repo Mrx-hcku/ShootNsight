@@ -65,6 +65,10 @@ jobs:
                   out.append(f"{key}={val}")
 
           p.write_text("\n".join(out) + "\n", encoding="utf-8")
+          print("--- keystore lines in export_presets.cfg ---")
+          for l in Path("export_presets.cfg").read_text(encoding="utf-8").splitlines():
+              if l.startswith("keystore/"):
+                  print(l)
           PY
 
       - name: Install Godot and export templates
@@ -82,11 +86,11 @@ jobs:
       - name: Setup Android
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | $SDKM --licenses > /dev/null || true
-          $SDKM "platform-tools" "build-tools;35.0.0" "platforms;android-35" || true
+          yes | $SDKM --licenses > /dev/null
+          $SDKM --install "platform-tools" "build-tools;35.0.0" "platforms;android-35"
 
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
-            -keystore $HOME/debug.keystore -storepass android \
+            -keystore "$HOME/debug.keystore" -storepass android \
             -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
 
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -94,8 +98,8 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
-          mkdir -p build $HOME/.config/godot
-          cat > $HOME/.config/godot/editor_settings-${GODOT_MINOR}.tres <<EOF
+          mkdir -p build "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-${GODOT_MINOR}.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
@@ -115,11 +119,7 @@ jobs:
       - name: Export APK
         run: |
           mkdir -p build
-          godot --headless --verbose --path "$PWD" --export-debug "Android" "$PWD/build/shootsight.apk" > export.log 2>&1 || {
-            cat export.log
-            exit 1
-          }
-          cat export.log
+          godot --headless --verbose --path "$PWD" --export-debug "Android" "$PWD/build/shootsight.apk" 2>&1 | tee export.log
           test -f "$PWD/build/shootsight.apk"
 
       - name: Strace
