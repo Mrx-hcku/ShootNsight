@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Ensure valid project.godot
+      - name: Ensure valid project.godot and export_presets.cfg
         run: |
           rm -f project.gdot
           if [ ! -f project.godot ]; then
@@ -33,8 +33,39 @@ jobs:
           renderer/rendering_method="mobile"
           EOF
           fi
-          test -f project.godot
+
           test -f export_presets.cfg
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("export_presets.cfg")
+          text = p.read_text(encoding="utf-8")
+
+          settings = {
+              "keystore/debug": '"/home/runner/debug.keystore"',
+              "keystore/debug_user": '"androiddebugkey"',
+              "keystore/debug_password": '"android"',
+          }
+
+          lines = text.splitlines()
+          out = []
+          seen = set()
+
+          for line in lines:
+              key = line.split("=", 1)[0].strip() if "=" in line else ""
+              if key in settings:
+                  out.append(f"{key}={settings[key]}")
+                  seen.add(key)
+              else:
+                  out.append(line)
+
+          for key, val in settings.items():
+              if key not in seen:
+                  out.append(f"{key}={val}")
+
+          p.write_text("\n".join(out) + "\n", encoding="utf-8")
+          PY
 
       - name: Install Godot and export templates
         run: |
