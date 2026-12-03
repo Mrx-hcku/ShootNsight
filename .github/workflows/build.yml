@@ -62,7 +62,7 @@ jobs:
       - name: Export APK
         run: |
           godot --headless --verbose --path . --export-debug "Android" build/shootsight.apk > export.log 2>&1 || true
-          grep -v "not exposed" export.log | grep -n -i -E "configuration errors|invalid|missing|unable|ERROR: Cannot export" | head -20
+          cat export.log
           test -f build/shootsight.apk
 
       - name: Strace
