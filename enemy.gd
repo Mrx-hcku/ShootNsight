@@ -190,7 +190,8 @@ func _spot() -> void:
 			if e.role == "soldier":
 				mates.append(e)
 	if mates.size() > 0 and role == "soldier":
-		(mates[randi() % mates.size()]).use_flank = true
+		var pick = mates[randi() % mates.size()]
+		pick.use_flank = true
 	_engage()
 
 
@@ -210,7 +211,7 @@ func _engage() -> void:
 
 
 func _start_flank() -> void:
-	var away := global_position - player.global_position
+	var away: Vector3 = global_position - player.global_position
 	away.y = 0.0
 	if away.length() < 0.1:
 		away = Vector3.FORWARD
@@ -230,11 +231,11 @@ func _find_cover() -> bool:
 	var found := false
 	for cp in main.cover_points:
 		var c: Vector3 = cp
-		var away := c - player.global_position
+		var away: Vector3 = c - player.global_position
 		away.y = 0.0
 		if away.length() < 0.1:
 			continue
-		var hide := c + away.normalized() * 1.4
+		var hide: Vector3 = c + away.normalized() * 1.4
 		var d := _flat_dist(global_position, hide)
 		if d < 30.0 and d < best:
 			best = d
@@ -449,10 +450,10 @@ func _throw_grenade() -> void:
 	if state == S.DEAD or not is_instance_valid(player):
 		return
 	var start := global_position + Vector3(0, 1.6 * scl, 0)
-	var flat := player.global_position - global_position
+	var flat: Vector3 = player.global_position - global_position
 	flat.y = 0.0
-	var D := flat.length()
-	var dir := (flat.normalized() + Vector3.UP).normalized()
+	var D: float = flat.length()
+	var dir: Vector3 = (flat.normalized() + Vector3.UP).normalized()
 	var g = GrenadeS.new()
 	g.setup(self, start, dir * sqrt(D * 9.8) * 1.05)
 	get_tree().current_scene.add_child(g)
