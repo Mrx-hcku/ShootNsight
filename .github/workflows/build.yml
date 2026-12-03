@@ -8,77 +8,46 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      GODOT_VERSION: "4.4.1"
-      GODOT_MINOR: "4.4"
+    container:
+      image: barichello/godot-ci:4.3
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Godot and export templates
+      - name: Setup Godot and Android
         run: |
-          wget -q https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
-          wget -q https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
-          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
-          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
-          sudo chmod +x /usr/local/bin/godot
-          mkdir -p ~/.local/share/godot/export_templates
-          unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz -d tpl
-          mv tpl/templates ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
-          rm -rf tpl *.zip *.tpz
-
-      - name: Setup Android
-        run: |
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | $SDKM --licenses > /dev/null || true
-          $SDKM "platform-tools" "build-tools;35.0.0" "platforms;android-35" || true
-
-          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
-            -keystore $HOME/debug.keystore -storepass android \
-            -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
-
-          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-
-          mkdir -p build $HOME/.config/godot
-          cat > $HOME/.config/godot/editor_settings-${GODOT_MINOR}.tres <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/java_sdk_path = "$JAVA_HOME_17_X64"
-          EOF
-
-      - name: Clean .godot
-        run: |
-          rm -rf .godot
-          mkdir -p .godot/imported .godot/editor .godot/shader_cache
+          export HOME=/root
+          git config --global --add safe.directory "*" || true
+          mkdir -p build .godot/imported .godot/editor .godot/shader_cache
+          chmod -R a+rwX . || true
+          rm -rf /root/.config/godot
+          mkdir -p /root/.local/share/godot/keystores
+          rm -f /root/debug.keystore
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore /root/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          cp /root/debug.keystore /root/.local/share/godot/keystores/debug.keystore
+          JAVA_HOME_GUESS=$(dirname $(dirname $(readlink -f $(which java))))
+          echo "JAVA_HOME=$JAVA_HOME_GUESS" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=/usr/lib/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=/usr/lib/android-sdk" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=/root/debug.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+          echo "Java: $JAVA_HOME_GUESS"
+          ls /usr/lib/android-sdk
 
       - name: Import assets
         run: |
-          godot --headless --path "$PWD/project.godot" --editor --quit
+          export HOME=/root
+          godot --headless --import || true
+          godot --headless --import || true
+          rm -f /root/.config/godot/editor_settings-*.tres
+          ls -la .godot .godot/imported | head -40
 
       - name: Export APK
         run: |
-          mkdir -p build
-          godot --headless --verbose --path "$PWD/project.godot" --export-debug "Android" "$PWD/build/shootsight.apk" > export.log 2>&1 || {
-            cat export.log
-            exit 1
-          }
-          cat export.log
-          test -f "$PWD/build/shootsight.apk"
-
-      - name: Strace
-        if: failure()
-        run: |
-          sudo apt-get install -y strace > /dev/null 2>&1
-          strace -f -e trace=file -o strace.log godot --headless --path "$PWD/project.godot" --export-debug "Android" "$PWD/build/shootsight.apk" > /dev/null 2>&1 || true
-          echo "=== last missing files ==="
-          grep ENOENT strace.log | grep -v -E "\.import|/proc/|/sys/|\.so|fonts|locale|ld\.so|\.godot/|/etc/|/usr/share/(icons|mime)" | sed -E 's/^[0-9]+ +//; s/\) += -1 ENOENT.*//' | cut -c1-140 | tail -40
+          export HOME=/root
+          godot --headless --export-debug "Android" build/shootsight.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: shootsight-apk
           path: build/shootsight.apk
-          
