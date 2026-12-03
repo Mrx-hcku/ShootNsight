@@ -24,6 +24,7 @@ jobs:
           unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz -d tpl
           mv tpl/templates ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           rm -rf tpl *.zip *.tpz
+          ls ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable | head -30
 
       - name: Setup Android
         run: |
@@ -34,6 +35,13 @@ jobs:
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
             -keystore $HOME/debug.keystore -storepass android \
             -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/debug.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
 
           mkdir -p build
           godot --headless --editor --quit || true
@@ -46,26 +54,26 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Debug
+      - name: Clean .godot
         run: |
-          pwd
-          ls -la
-          echo "--- .godot in git:"
-          git ls-files | grep -i "^\.godot" | head -20 || true
           rm -rf .godot
           mkdir -p .godot/imported .godot/editor .godot/shader_cache
-          touch .godot/editor/test.txt && echo WRITE_OK
-          whoami
-          df -h . | tail -1
-          tail -8 ~/.config/godot/editor_settings-4.3.tres
 
       - name: Import assets
         run: |
           godot --headless --editor --quit || true
 
       - name: Export APK
+        shell: bash
         run: |
-          godot --headless --path . --export-debug "Android" build/shootsight.apk
+          godot --headless --verbose --path . --export-debug "Android" build/shootsight.apk 2>&1 | tee export.log
+          test -f build/shootsight.apk
+
+      - name: Show config error
+        if: failure()
+        run: |
+          grep -n -B3 -A15 "configuration errors" export.log | head -60 || true
+          grep -n -i -E "keystore|sdk path|java|build.tools|template" export.log | head -30 || true
 
       - uses: actions/upload-artifact@v4
         with:
