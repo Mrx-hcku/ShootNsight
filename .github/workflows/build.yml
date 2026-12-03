@@ -9,7 +9,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      GODOT_VERSION: "4.3"
+      GODOT_VERSION: "4.4.1"
+      GODOT_MINOR: "4.4"
     steps:
       - uses: actions/checkout@v4
 
@@ -29,7 +30,7 @@ jobs:
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | $SDKM --licenses > /dev/null || true
-          $SDKM "platform-tools" "build-tools;34.0.0" "platforms;android-34" || true
+          $SDKM "platform-tools" "build-tools;35.0.0" "platforms;android-35" || true
 
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
             -keystore $HOME/debug.keystore -storepass android \
@@ -41,7 +42,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
           mkdir -p build $HOME/.config/godot
-          cat > $HOME/.config/godot/editor_settings-4.3.tres <<EOF
+          cat > $HOME/.config/godot/editor_settings-${GODOT_MINOR}.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
@@ -59,31 +60,18 @@ jobs:
           godot --headless --editor --quit || true
 
       - name: Export APK
-        shell: bash
         run: |
-          set +e
-          godot --headless --verbose --path . --export-debug "Android" build/shootsight.apk > export_a.log 2>&1
-          if [ -f build/shootsight.apk ]; then echo "VARIANT A OK"; exit 0; fi
-          echo "VARIANT A FAILED"
+          godot --headless --verbose --path . --export-debug "Android" build/shootsight.apk > export.log 2>&1 || true
+          grep -v "not exposed" export.log | grep -n -i -E "configuration errors|invalid|missing|unable|ERROR: Cannot export" | head -20
+          test -f build/shootsight.apk
 
-          awk -v hd="$HOME" '{print} /^\[preset\.0\.options\]/{print "keystore/debug=\"" hd "/debug.keystore\""; print "keystore/debug_user=\"androiddebugkey\""; print "keystore/debug_password=\"android\""}' export_presets.cfg > p.cfg && mv p.cfg export_presets.cfg
-          godot --headless --verbose --path . --export-debug "Android" build/shootsight.apk > export_b.log 2>&1
-          if [ -f build/shootsight.apk ]; then echo "VARIANT B OK"; exit 0; fi
-          echo "VARIANT B FAILED"
-          exit 1
-
-      - name: Diagnose
+      - name: Strace
         if: failure()
         run: |
-          echo "=== java / keytool ==="
-          which java keytool; java -version 2>&1 | head -3
-          keytool -list -keystore $HOME/debug.keystore -storepass android 2>&1 | head -5
-          echo "=== sdk dirs ==="
-          ls $ANDROID_HOME/cmdline-tools $ANDROID_HOME/platform-tools | head -15
-          echo "=== errors A ==="
-          grep -v "not exposed" export_a.log | grep -n -i -E "keytool|keystore|configuration errors|invalid|missing|unable" | head -20
-          echo "=== errors B ==="
-          grep -v "not exposed" export_b.log | grep -n -i -E "keytool|keystore|configuration errors|invalid|missing|unable" | head -20
+          sudo apt-get install -y strace > /dev/null 2>&1
+          strace -f -e trace=file -o strace.log godot --headless --path . --export-debug "Android" build/shootsight.apk > /dev/null 2>&1 || true
+          echo "=== last missing files ==="
+          grep ENOENT strace.log | grep -v -E "\.import|/proc/|/sys/|\.so|fonts|locale|ld\.so|\.godot/|/etc/|/usr/share/(icons|mime)" | sed -E 's/^[0-9]+ +//; s/\) += -1 ENOENT.*//' | cut -c1-140 | tail -40
 
       - uses: actions/upload-artifact@v4
         with:
