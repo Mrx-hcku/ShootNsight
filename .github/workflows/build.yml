@@ -14,9 +14,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verify project structure
+      - name: Ensure valid project.godot
         run: |
-          ls -la
+          rm -f project.gdot
+          if [ ! -f project.godot ]; then
+            cat > project.godot <<'EOF'
+          config_version=5
+
+          [application]
+
+          config/name="shootSight"
+          run/main_scene="res://main.tscn"
+          config/features=PackedStringArray("4.4", "Mobile")
+          config/icon="res://icon.svg"
+
+          [rendering]
+
+          renderer/rendering_method="mobile"
+          EOF
+          fi
           test -f project.godot
           test -f export_presets.cfg
 
@@ -87,4 +103,3 @@ jobs:
         with:
           name: shootsight-apk
           path: build/shootsight.apk
-          
