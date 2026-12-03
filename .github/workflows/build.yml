@@ -35,7 +35,6 @@ jobs:
             -keystore $HOME/debug.keystore -storepass android \
             -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
 
-          # editor settings generate karo, phir Android paths add karo
           mkdir -p build
           godot --headless --editor --quit || true
           SETTINGS=$HOME/.config/godot/editor_settings-4.3.tres
@@ -47,13 +46,26 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
+      - name: Debug
+        run: |
+          pwd
+          ls -la
+          echo "--- .godot in git:"
+          git ls-files | grep -i "^\.godot" | head -20 || true
+          rm -rf .godot
+          mkdir -p .godot/imported .godot/editor .godot/shader_cache
+          touch .godot/editor/test.txt && echo WRITE_OK
+          whoami
+          df -h . | tail -1
+          tail -8 ~/.config/godot/editor_settings-4.3.tres
+
       - name: Import assets
         run: |
           godot --headless --editor --quit || true
 
       - name: Export APK
         run: |
-          godot --headless --export-debug "Android" build/shootsight.apk
+          godot --headless --path . --export-debug "Android" build/shootsight.apk
 
       - uses: actions/upload-artifact@v4
         with:
