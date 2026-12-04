@@ -66,6 +66,31 @@ static func tracer_mesh(color: Color, thick: float, length: float) -> MeshInstan
 	return mi
 
 
+# goli ka dikhne wala roop: chamakta sir + tez streak + halki lambi trail (peeche ki taraf)
+static func bullet_visual(color: Color) -> Node3D:
+	var root := Node3D.new()
+	var head := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.06
+	sm.height = 0.12
+	sm.radial_segments = 8
+	sm.rings = 4
+	head.mesh = sm
+	head.material_override = _mat(Color(1.0, 0.95, 0.7), 5.0)
+	head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(head)
+	root.add_child(tracer_mesh(color, 0.045, 1.4))
+	var trail := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.1, 0.1, 4.0)
+	trail.mesh = bm
+	trail.material_override = _alpha(Color(color.r, color.g, color.b, 0.22))
+	trail.position.z = 2.0
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(trail)
+	return root
+
+
 static func _burst(root: Node, pos: Vector3, amount: int, life: float, vmin: float, vmax: float, grav: float, size: float, mat: Material, spread: float = 60.0, dir: Vector3 = Vector3.UP) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.one_shot = true
@@ -137,6 +162,15 @@ static func impact(root: Node, pos: Vector3, kind: String) -> void:
 		_burst(root, pos, 8, 0.5, 2.0, 5.0, -12.0, 0.05, _lit(Color(0.55, 0.02, 0.02)), 90.0)
 	else:
 		_burst(root, pos, 6, 0.35, 2.0, 5.0, -12.0, 0.04, _mat(Color(1.0, 0.85, 0.3)), 80.0)
+
+
+# goli dushman ko lagi: khoon ki chheente (goli ki disha me), laal dhua, chhota flash
+static func flesh_hit(root: Node, pos: Vector3, dir: Vector3) -> void:
+	var d := dir.normalized()
+	_burst(root, pos, 14, 0.55, 2.5, 6.5, -12.0, 0.06, _lit(Color(0.6, 0.02, 0.02)), 40.0, d)
+	_burst(root, pos, 6, 0.4, 1.0, 3.0, -12.0, 0.05, _lit(Color(0.5, 0.0, 0.0)), 90.0, -d)
+	_puff(root, pos, Color(0.65, 0.05, 0.05, 0.6), 4, 0.5, 0.12, 0.3, 50.0, 0.3, 1.0, 2.5)
+	_ball(root, pos, Color(1.0, 0.45, 0.3, 0.85), 0.08, 0.4, 0.08, 0.14)
 
 
 static func spark(root: Node, pos: Vector3, _color: Color = Color(1.0, 0.85, 0.3)) -> void:

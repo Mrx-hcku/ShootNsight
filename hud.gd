@@ -34,6 +34,7 @@ var ammo_lbl: Label
 var info_lbl: Label
 var msg_lbl: Label
 var cross: Label
+var target_locked := false
 var dmg_flash: ColorRect
 var restart_btn: Button
 var msg_t := 0.0
@@ -170,6 +171,7 @@ func _layout() -> void:
 	msg_lbl.size = Vector2(sz.x, 60)
 	cross.position = Vector2(sz.x * 0.5 - 20, sz.y * 0.5 - 28)
 	cross.size = Vector2(40, 50)
+	cross.pivot_offset = Vector2(20, 25)
 	restart_btn.position = Vector2(sz.x * 0.5 - 130, sz.y * 0.55)
 	restart_btn.size = Vector2(260, 70)
 
@@ -203,8 +205,9 @@ func set_info(t: String) -> void:
 
 func _process(delta: float) -> void:
 	if player != null and is_instance_valid(player):
+		hp_bar.max_value = player.max_hp
 		hp_bar.value = player.hp
-		if player.hp < 35.0:
+		if player.hp < player.max_hp * 0.35:
 			hp_fill.bg_color = Color(0.9, 0.2, 0.15)
 		else:
 			hp_fill.bg_color = Color(0.2, 0.8, 0.25)
@@ -215,9 +218,12 @@ func _process(delta: float) -> void:
 			msg_lbl.visible = false
 	if hit_t > 0.0:
 		hit_t -= delta
-		cross.modulate = Color(1, 0.2, 0.2)
+	# dushman par nishana = red cross (target lock), thoda bada bhi
+	if target_locked or hit_t > 0.0:
+		cross.modulate = Color(1, 0.12, 0.12)
 	else:
 		cross.modulate = Color(1, 1, 1)
+	cross.scale = Vector2(1.5, 1.5) if target_locked else Vector2.ONE
 	dmg_flash.color.a = maxf(0.0, dmg_flash.color.a - delta * 0.9)
 
 

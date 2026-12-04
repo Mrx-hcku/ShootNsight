@@ -973,8 +973,8 @@ func _on_pickup(body: Node, area: Area3D, kind: String) -> void:
 	if body != player:
 		return
 	if kind == "health":
-		player.heal(40.0)
-		hud.show_message("+40 health", 1.2)
+		player.heal(150.0)
+		hud.show_message("+150 health", 1.2)
 	elif kind == "ammo":
 		player.add_ammo(30)
 		hud.show_message("+30 goli", 1.2)

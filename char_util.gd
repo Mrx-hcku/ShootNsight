@@ -14,7 +14,7 @@ const ANIM_FILES := {
 	"death": "res://assets/animations/death.fbx",
 }
 const LOOPING := ["idle", "walk", "run", "fire"]
-const GUN_FLIP := false  # gun ka muh ulta dikhe to true karo
+const GUN_FLIP := true  # gun ka muh ulta dikhe to true karo
 
 static var _src: Dictionary = {}
 
@@ -265,11 +265,22 @@ static func add_gun(holder: Node3D, length: float, pos: Vector3) -> Node3D:
 				pivot.set_meta("bone", hb)
 				pivot.set_meta("holder", holder)
 				pivot.set_meta("off", Vector3(0.0, 0.05, -0.15))
+				pivot.set_meta("rsh", bone_by_suffix(sk, "RightArm"))
+				pivot.set_meta("lsh", bone_by_suffix(sk, "LeftArm"))
 				pivot.top_level = true
 	var m := Marker3D.new()
 	m.name = "Muzzle"
 	m.position = Vector3(0, 0, -length * 0.5)
 	pivot.add_child(m)
+	# haath ki pakad: GripR = peeche (trigger), GripL = aage (foregrip)
+	var gr := Marker3D.new()
+	gr.name = "GripR"
+	gr.position = Vector3(0, -0.09, length * 0.15)
+	pivot.add_child(gr)
+	var gl := Marker3D.new()
+	gl.name = "GripL"
+	gl.position = Vector3(0, -0.07, -length * 0.17)
+	pivot.add_child(gl)
 	return pivot
 
 
@@ -385,7 +396,7 @@ static func add_knife(holder: Node3D, index: int, length: float = 0.35) -> Node3
 
 
 # har frame gun ko haath ke paas laata hai. pitch = upar/neeche nishana
-static func update_gun(gun: Node3D, pitch: float = 0.0) -> void:
+static func update_gun(gun: Node3D, pitch: float = 0.0, chest: bool = false) -> void:
 	if gun == null or not gun.has_meta("skel"):
 		return
 	var skel: Skeleton3D = gun.get_meta("skel")
@@ -397,4 +408,14 @@ static func update_gun(gun: Node3D, pitch: float = 0.0) -> void:
 	var hand: Vector3 = skel.global_transform * skel.get_bone_global_pose(bi).origin
 	var hbasis: Basis = holder.global_transform.basis.orthonormalized()
 	hbasis = hbasis * Basis(Vector3.RIGHT, pitch)
+	# chest mode: rifle kandhe/seene ke saamne (PUBG jaisa), dono haath IK se pakadte hain
+	if chest and gun.has_meta("rsh"):
+		var ri: int = gun.get_meta("rsh")
+		var li: int = gun.get_meta("lsh")
+		if ri >= 0 and li >= 0:
+			var rs: Vector3 = skel.global_transform * skel.get_bone_global_pose(ri).origin
+			var ls: Vector3 = skel.global_transform * skel.get_bone_global_pose(li).origin
+			var mid := (rs + ls) * 0.5
+			gun.global_transform = Transform3D(hbasis, mid + hbasis * Vector3(0.06, -0.15, -0.30))
+			return
 	gun.global_transform = Transform3D(hbasis, hand + hbasis * off)

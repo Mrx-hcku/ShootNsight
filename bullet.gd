@@ -28,7 +28,7 @@ func _ready() -> void:
 		up = Vector3.RIGHT
 	if vel.length() > 0.01:
 		look_at(start_pos + vel, up)
-	add_child(Fx.tracer_mesh(color, 0.035, 0.9))
+	add_child(Fx.bullet_visual(color))
 
 
 func _physics_process(delta: float) -> void:
@@ -47,7 +47,10 @@ func _physics_process(delta: float) -> void:
 				surf = "flesh"
 			elif col.has_meta("surf"):
 				surf = String(col.get_meta("surf"))
-		Fx.impact(get_tree().current_scene, hit["position"], surf)
+		if surf == "flesh":
+			Fx.flesh_hit(get_tree().current_scene, hit["position"], vel)
+		else:
+			Fx.impact(get_tree().current_scene, hit["position"], surf)
 		queue_free()
 		return
 	global_position = to
