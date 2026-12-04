@@ -33,6 +33,7 @@ var cur_anim := ""
 var speed_now := 0.0
 var spawn_pos := Vector3.ZERO
 var last_hurt_ms := 0
+var shake := 0.0
 
 
 func _ready() -> void:
@@ -218,8 +219,10 @@ func shoot() -> void:
 	b.setup(self, muzzle, d * 110.0, 14.0, 5)
 	var scene := get_tree().current_scene
 	scene.add_child(b)
-	Fx.muzzle_flash(scene, muzzle, true)
+	Fx.muzzle_flash(scene, muzzle, true, d)
 	Sfx.play2d(scene, "fire", -3.0)
+	pitch = clampf(pitch + 0.006, -1.1, 0.7)
+	add_shake(0.03)
 	get_tree().call_group("enemies", "hear", muzzle)
 
 
@@ -294,5 +297,26 @@ func _show_knife(on: bool) -> void:
 	if knife_node == null:
 		return
 	knife_node.visible = on
+
+
+func add_shake(a: float) -> void:
+	shake = maxf(shake, a)
+
+
+func _process(delta: float) -> void:
 	if gun != null:
-		gun.visible = not on
+		var gp := 0.0
+		if face_cam_t > 0.0:
+			gp = clampf(pitch, -0.6, 0.6) * 0.9
+		CharUtil.update_gun(gun, gp)
+		var knife_on := knife_node != null and knife_node.visible
+		var throwing := lock_t > 0.0 and lock_anim == "throw"
+		gun.visible = not knife_on and not throwing
+	if cam != null:
+		if shake > 0.001:
+			cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.12
+			cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.12
+			shake = maxf(0.0, shake - delta * 2.0)
+		else:
+			cam.h_offset = 0.0
+			cam.v_offset = 0.0

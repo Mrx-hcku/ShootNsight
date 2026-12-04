@@ -28,7 +28,7 @@ func _ready() -> void:
 		up = Vector3.RIGHT
 	if vel.length() > 0.01:
 		look_at(start_pos + vel, up)
-	add_child(Fx.tracer_mesh(color, 0.05, 1.1))
+	add_child(Fx.tracer_mesh(color, 0.035, 0.9))
 
 
 func _physics_process(delta: float) -> void:
@@ -40,9 +40,14 @@ func _physics_process(delta: float) -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
 		var col = hit["collider"]
-		if col != null and col.has_method("take_damage"):
-			col.take_damage(dmg, from)
-		Fx.spark(get_tree().current_scene, hit["position"], color)
+		var surf := "spark"
+		if col != null:
+			if col.has_method("take_damage"):
+				col.take_damage(dmg, from)
+				surf = "flesh"
+			elif col.has_meta("surf"):
+				surf = String(col.get_meta("surf"))
+		Fx.impact(get_tree().current_scene, hit["position"], surf)
 		queue_free()
 		return
 	global_position = to

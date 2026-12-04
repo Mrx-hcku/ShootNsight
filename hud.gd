@@ -29,6 +29,7 @@ var btns := {}
 var joy_base: TextureRect
 var joy_knob: TextureRect
 var hp_bar: ProgressBar
+var hp_fill: StyleBoxFlat
 var ammo_lbl: Label
 var info_lbl: Label
 var msg_lbl: Label
@@ -108,6 +109,14 @@ func _ready() -> void:
 	hp_bar.value = 100.0
 	hp_bar.show_percentage = false
 	hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hp_bg := StyleBoxFlat.new()
+	hp_bg.bg_color = Color(0, 0, 0, 0.5)
+	hp_bg.set_corner_radius_all(6)
+	hp_fill = StyleBoxFlat.new()
+	hp_fill.bg_color = Color(0.2, 0.8, 0.25)
+	hp_fill.set_corner_radius_all(6)
+	hp_bar.add_theme_stylebox_override("background", hp_bg)
+	hp_bar.add_theme_stylebox_override("fill", hp_fill)
 	root.add_child(hp_bar)
 
 	ammo_lbl = _label(28, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -195,6 +204,10 @@ func set_info(t: String) -> void:
 func _process(delta: float) -> void:
 	if player != null and is_instance_valid(player):
 		hp_bar.value = player.hp
+		if player.hp < 35.0:
+			hp_fill.bg_color = Color(0.9, 0.2, 0.15)
+		else:
+			hp_fill.bg_color = Color(0.2, 0.8, 0.25)
 		ammo_lbl.text = "%d / %d    Bomb: %d" % [player.ammo, player.reserve, player.grenades]
 	if msg_lbl.visible and not msg_perm:
 		msg_t -= delta

@@ -67,6 +67,11 @@ func _ready() -> void:
 func _explode() -> void:
 	var scene := get_tree().current_scene
 	Fx.explosion(scene, global_position)
+	Fx.scorch(scene, global_position)
+	for pl in get_tree().get_nodes_in_group("player"):
+		var pd: float = (pl as Node3D).global_position.distance_to(global_position)
+		if pd < 35.0 and pl.has_method("add_shake"):
+			pl.add_shake(clampf(1.0 - pd / 35.0, 0.0, 1.0) * 1.4)
 	Sfx.play3d(scene, "explosion", global_position, 3.0, "", 120.0)
 	var from_player := is_instance_valid(shooter) and shooter.is_in_group("player")
 	var targets: Array = []

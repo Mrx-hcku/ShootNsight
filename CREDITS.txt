@@ -1,0 +1,5 @@
+shootSight credits
+- Characters and animations: Mixamo (Adobe)
+- Rifle: "Stylized Assault Rifle" by Matt Black (Sketchfab)
+- Grenade: by TastyTony (Sketchfab, CC-BY)
+- Knives: "Low Poly Knife Collection" by BUttERflY_Bee (Sketchfab)

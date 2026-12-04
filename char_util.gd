@@ -1,6 +1,7 @@
 extends RefCounted
 # Mixamo character + animation loader. Sab code se hota hai, editor me kuch set nahi karna.
 
+const Fx = preload("res://fx.gd")
 const ANIM_FILES := {
 	"idle": "res://assets/animations/idle.fbx",
 	"walk": "res://assets/animations/walk.fbx",
@@ -153,6 +154,21 @@ static func build(path: String, height: float) -> Dictionary:
 				yoff = -fy * s
 	model.transform = Transform3D(Basis.from_euler(Vector3(0, PI, 0)).scaled(Vector3.ONE * s), Vector3(0, yoff, 0))
 
+	# zameen par halki parchhai, taaki character hawa me na lage
+	var blob := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.orientation = PlaneMesh.FACE_Y
+	quad.size = Vector2(1.5, 1.5) * (height / 1.8)
+	blob.mesh = quad
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.albedo_texture = Fx.radial_tex(Color(0, 0, 0, 0.55), Color(0, 0, 0, 0.0))
+	blob.material_override = bmat
+	blob.position.y = 0.07
+	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(blob)
+
 	# animations
 	var ap := AnimationPlayer.new()
 	ap.name = "AP"
@@ -238,6 +254,18 @@ static func add_gun(holder: Node3D, length: float, pos: Vector3) -> Node3D:
 				if GUN_FLIP:
 					yaw += PI
 				orient.rotation.y = yaw
+	# gun ko right hand ki haddi ke saath chalao (direction hamesha character ke aage)
+	var mdl := holder.get_node_or_null("Model") as Node3D
+	if mdl != null:
+		var sk := find_skeleton(mdl)
+		if sk != null:
+			var hb := bone_by_suffix(sk, "RightHand")
+			if hb >= 0:
+				pivot.set_meta("skel", sk)
+				pivot.set_meta("bone", hb)
+				pivot.set_meta("holder", holder)
+				pivot.set_meta("off", Vector3(0.0, 0.05, -0.15))
+				pivot.top_level = true
 	var m := Marker3D.new()
 	m.name = "Muzzle"
 	m.position = Vector3(0, 0, -length * 0.5)
@@ -354,3 +382,19 @@ static func add_knife(holder: Node3D, index: int, length: float = 0.35) -> Node3
 	piece.position = Vector3(0, length * 0.3, 0)
 	comp.visible = false
 	return comp
+
+
+# har frame gun ko haath ke paas laata hai. pitch = upar/neeche nishana
+static func update_gun(gun: Node3D, pitch: float = 0.0) -> void:
+	if gun == null or not gun.has_meta("skel"):
+		return
+	var skel: Skeleton3D = gun.get_meta("skel")
+	var holder: Node3D = gun.get_meta("holder")
+	if not is_instance_valid(skel) or not is_instance_valid(holder):
+		return
+	var bi: int = gun.get_meta("bone")
+	var off: Vector3 = gun.get_meta("off")
+	var hand: Vector3 = skel.global_transform * skel.get_bone_global_pose(bi).origin
+	var hbasis: Basis = holder.global_transform.basis.orthonormalized()
+	hbasis = hbasis * Basis(Vector3.RIGHT, pitch)
+	gun.global_transform = Transform3D(hbasis, hand + hbasis * off)

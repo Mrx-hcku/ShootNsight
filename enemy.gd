@@ -439,7 +439,7 @@ func _shoot() -> void:
 	b.setup(self, m, d * 55.0, dmg, 3, bullet_color)
 	var scene := get_tree().current_scene
 	scene.add_child(b)
-	Fx.muzzle_flash(scene, m, false)
+	Fx.muzzle_flash(scene, m, false, d)
 	Sfx.play3d(scene, "enemy_fire", m, -2.0, "fire")
 
 
@@ -494,8 +494,6 @@ func _show_knife(on: bool) -> void:
 	if role == "rusher" or role == "boss":
 		on = true
 	knife_node.visible = on
-	if gun != null:
-		gun.visible = not on
 
 
 func _melee() -> void:
@@ -510,3 +508,18 @@ func _melee() -> void:
 	await get_tree().create_timer(0.4).timeout
 	if state != S.DEAD:
 		_show_knife(false)
+
+
+func _process(_delta: float) -> void:
+	if gun == null:
+		return
+	var gp := 0.0
+	if state == S.ATTACK and is_instance_valid(player):
+		var m := muzzle_pos()
+		var tgt: Vector3 = player.global_position + Vector3(0, 1.1, 0)
+		var fd := Vector2(tgt.x - m.x, tgt.z - m.z).length()
+		gp = clampf(atan2(tgt.y - m.y, maxf(fd, 0.5)), -0.6, 0.6)
+	CharUtil.update_gun(gun, gp)
+	var knife_on := knife_node != null and knife_node.visible
+	var throwing := lock_t > 0.0 and lock_anim == "throw"
+	gun.visible = role != "rusher" and not knife_on and not throwing
