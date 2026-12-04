@@ -6,6 +6,7 @@ const EnemyS = preload("res://enemy.gd")
 const HudS = preload("res://hud.gd")
 const Sfx = preload("res://sfx.gd")
 const CharUtil = preload("res://char_util.gd")
+const Settings = preload("res://settings.gd")
 
 const GRID := 151
 const CELL := 2.0
@@ -58,6 +59,14 @@ var hud = null
 var slots: Array = []
 var tick := 0.0
 var camps: Array = []
+var sun: DirectionalLight3D = null
+var env: Environment = null
+var grass_mi: MultiMeshInstance3D = null
+var grass_total := 0
+var dust: GPUParticles3D = null
+var fps_t := 0.0
+var fps_n := 0
+var auto_wait := 6.0
 
 
 func _ready() -> void:
@@ -102,6 +111,10 @@ func _ready() -> void:
 	hud.show_message("Pahadi qile ke Boss ko maaro!", 4.0)
 	_update_info()
 	Sfx.music(self, "music", -8.0)
+	Settings.load_settings()
+	Settings.apply(self)
+	if Settings.first_run:
+		hud.open_settings(true)
 	if CharUtil.knife_count > 0 and CharUtil.knife_count < 3:
 		hud.show_message("Knife file me alag knives nahi mili (%d)" % CharUtil.knife_count, 6.0)
 
@@ -121,7 +134,7 @@ func height_at(x: float, z: float) -> float:
 
 
 func _setup_environment() -> void:
-	var env := Environment.new()
+	env = Environment.new()
 	var sky := Sky.new()
 	var mat := ProceduralSkyMaterial.new()
 	mat.sky_top_color = Color(0.10, 0.34, 0.72)
@@ -149,7 +162,7 @@ func _setup_environment() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-32, -40, 0)
 	sun.light_color = Color(1.0, 0.85, 0.62)
 	sun.light_energy = 1.6
@@ -604,6 +617,8 @@ func _build_grass() -> void:
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visibility_range_end = 80.0
+	grass_mi = mi
+	grass_total = pts.size()
 	add_child(mi)
 
 
@@ -841,6 +856,7 @@ func _add_dust(target: Node3D) -> void:
 	q.material = qm
 	p.draw_pass_1 = q
 	p.position = Vector3(0, 4, 0)
+	dust = p
 	target.add_child(p)
 
 
@@ -986,7 +1002,29 @@ func _on_pickup(body: Node, area: Area3D, kind: String) -> void:
 
 
 func _process(delta: float) -> void:
+	_auto_quality(delta)
 	tick += delta
 	if tick >= 1.0:
 		tick = 0.0
 		_stream_enemies()
+
+
+# FPS gir jaye to graphics khud ek level kam kar deta hai (Settings me AUTO on ho tab)
+func _auto_quality(delta: float) -> void:
+	if not Settings.auto_q or Settings.quality == 0 or hud == null:
+		return
+	auto_wait -= delta
+	if auto_wait > 0.0:
+		return
+	fps_t += delta
+	fps_n += 1
+	if fps_t >= 4.0:
+		var fps := float(fps_n) / fps_t
+		fps_t = 0.0
+		fps_n = 0
+		if fps < float(Settings.fps_cap) * 0.65:
+			Settings.quality -= 1
+			Settings.save_settings()
+			Settings.apply(self)
+			hud.show_message("Lag dikha: graphics %s kiye" % Settings.NAMES[Settings.quality], 3.0)
+			auto_wait = 3.0

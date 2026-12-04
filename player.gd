@@ -7,6 +7,7 @@ const Sfx = preload("res://sfx.gd")
 const BulletS = preload("res://bullet.gd")
 const GrenadeS = preload("res://grenade.gd")
 const ArmIK = preload("res://arm_ik.gd")
+const Settings = preload("res://settings.gd")
 
 var hud = null
 var hp := 500.0
@@ -36,6 +37,12 @@ var speed_now := 0.0
 var spawn_pos := Vector3.ZERO
 var last_hurt_ms := 0
 var shake := 0.0
+var look_buf := Vector2.ZERO
+var recoil := 0.0
+var recoil_yaw := 0.0
+var lock_tick := 0.0
+var locked_node: Node3D = null
+var shooting_t := 0.0
 
 
 func _ready() -> void:
@@ -122,9 +129,22 @@ func _physics_process(delta: float) -> void:
 	# camera look
 	var look: Vector2 = hud.look_delta
 	hud.look_delta = Vector2.ZERO
-	yaw -= look.x * 0.005
-	pitch = clampf(pitch - look.y * 0.005, -1.1, 0.7)
-	cam_pivot.rotation = Vector3(pitch, yaw, 0)
+	# look smoothing: jitter kam, poori movement baad me bhi lag jati hai (kuch nahi khota)
+	look_buf += look
+	var look_take := look_buf * 0.65
+	look_buf -= look_take
+	var sens := 0.005 * Settings.sens
+	if Settings.aim_assist and hud.target_locked:
+		sens *= 0.55  # dushman par nishana ho to camera thoda dheema (aim assist)
+	yaw -= look_take.x * sens
+	pitch = clampf(pitch - look_take.y * sens, -1.1, 0.7)
+	# recoil: goli chalne par upar jhatka, band karte hi wapas seedha
+	shooting_t -= delta
+	var rec_speed := 0.04 if shooting_t > 0.0 else 0.6
+	recoil = move_toward(recoil, 0.0, delta * rec_speed)
+	recoil_yaw = move_toward(recoil_yaw, 0.0, delta * rec_speed)
+	cam_pivot.rotation = Vector3(pitch + recoil, yaw + recoil_yaw, 0)
+	cam.fov = lerpf(cam.fov, 66.0 if shooting_t > 0.0 else 70.0, minf(1.0, 10.0 * delta))
 
 	# movement
 	var mv: Vector2 = hud.move_vec
@@ -152,7 +172,7 @@ func _physics_process(delta: float) -> void:
 		global_position = spawn_pos
 		velocity = Vector3.ZERO
 
-	_update_lock()
+	_update_lock(delta)
 
 	# timers
 	fire_cd -= delta
@@ -178,7 +198,7 @@ func _physics_process(delta: float) -> void:
 		hud.knife_pressed = false
 		if lock_t <= 0.0:
 			stab()
-	var want_fire: bool = hud.fire_held or Input.is_key_pressed(KEY_J)
+	var want_fire: bool = hud.fire_held or Input.is_key_pressed(KEY_J) or (Settings.auto_fire and hud.target_locked and reload_t <= 0.0)
 	if want_fire and fire_cd <= 0.0 and reload_t <= 0.0 and lock_t <= 0.0:
 		if ammo > 0:
 			shoot()
@@ -211,10 +231,15 @@ func _physics_process(delta: float) -> void:
 
 
 # crosshair ke saamne dushman ho to target lock (HUD me red cross). 5 ray = mobile par aasaan lock
-func _update_lock() -> void:
+# 20 baar/sec check hota hai (har frame nahi), taaki phone lag na kare
+func _update_lock(delta: float) -> void:
+	lock_tick -= delta
+	if lock_tick > 0.0:
+		return
+	lock_tick = 0.05
 	var b := cam.global_transform.basis
 	var from := cam.global_position
-	var locked := false
+	var found: Node3D = null
 	for o in [Vector2(0, 0), Vector2(0.025, 0), Vector2(-0.025, 0), Vector2(0, 0.03), Vector2(0, -0.03)]:
 		var d: Vector3 = (-b.z + b.x * o.x + b.y * o.y).normalized()
 		var q := PhysicsRayQueryParameters3D.create(from, from + d * 120.0, 5)
@@ -222,10 +247,11 @@ func _update_lock() -> void:
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if not hit.is_empty():
 			var col = hit["collider"]
-			if col is Node and (col as Node).is_in_group("enemies"):
-				locked = true
+			if col is Node3D and (col as Node).is_in_group("enemies"):
+				found = col as Node3D
 				break
-	hud.target_locked = locked
+	locked_node = found
+	hud.target_locked = found != null
 
 
 func start_reload() -> void:
@@ -239,7 +265,11 @@ func shoot() -> void:
 	ammo -= 1
 	fire_cd = 0.12
 	face_cam_t = 0.5
+	shooting_t = 0.25
 	var aim := get_aim_point()
+	if Settings.aim_assist and is_instance_valid(locked_node):
+		var target_chest := locked_node.global_position + Vector3(0, 1.2, 0)
+		aim = aim.lerp(target_chest, 0.7)
 	var muzzle: Vector3 = gun.get_node("Muzzle").global_position
 	var d := aim - muzzle
 	if d.length() < 1.5:
@@ -253,7 +283,8 @@ func shoot() -> void:
 	scene.add_child(b)
 	Fx.muzzle_flash(scene, muzzle, true, d)
 	Sfx.play2d(scene, "fire", -3.0)
-	pitch = clampf(pitch + 0.006, -1.1, 0.7)
+	recoil = minf(recoil + 0.011, 0.14)
+	recoil_yaw = clampf(recoil_yaw + randf_range(-0.004, 0.004), -0.03, 0.03)
 	add_shake(0.03)
 	get_tree().call_group("enemies", "hear", muzzle)
 

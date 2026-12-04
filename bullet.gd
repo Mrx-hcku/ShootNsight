@@ -2,6 +2,7 @@ extends Node3D
 # Goli: tracer dikhta hai, har frame ray se hit check hota hai
 
 const Fx = preload("res://fx.gd")
+const Sfx = preload("res://sfx.gd")
 
 var shooter: Node = null
 var vel := Vector3.ZERO
@@ -43,8 +44,23 @@ func _physics_process(delta: float) -> void:
 		var surf := "spark"
 		if col != null:
 			if col.has_method("take_damage"):
-				col.take_damage(dmg, from)
+				var dmg_now := dmg
+				var head := false
+				var is_enemy: bool = (col is Node) and (col as Node).is_in_group("enemies")
+				if is_enemy and col is Node3D:
+					var sc := 1.0
+					var sv = col.get("scl")
+					if sv != null:
+						sc = float(sv)
+					var rel_y: float = float(hit["position"].y) - (col as Node3D).global_position.y
+					head = rel_y > 1.45 * sc
+					if head:
+						dmg_now *= 2.0
+				col.take_damage(dmg_now, from)
 				surf = "flesh"
+				if is_enemy:
+					_damage_number(hit["position"], dmg_now, head)
+					Sfx.play2d(get_tree().current_scene, "hit", -4.0)
 			elif col.has_meta("surf"):
 				surf = String(col.get_meta("surf"))
 		if surf == "flesh":
@@ -57,3 +73,26 @@ func _physics_process(delta: float) -> void:
 	life -= delta
 	if life <= 0.0:
 		queue_free()
+
+
+# dushman par damage ka number (headshot par laal aur bada)
+func _damage_number(pos: Vector3, amount: float, head: bool) -> void:
+	var l := Label3D.new()
+	l.text = ("HEAD %d" % int(amount)) if head else ("%d" % int(amount))
+	l.font_size = 48
+	var dist := 10.0
+	var camn := get_viewport().get_camera_3d()
+	if camn != null:
+		dist = camn.global_position.distance_to(pos)
+	l.pixel_size = 0.0045 * clampf(dist / 8.0, 1.0, 5.0) * (1.4 if head else 1.0)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.modulate = Color(1.0, 0.25, 0.15) if head else Color(1.0, 0.92, 0.3)
+	l.outline_size = 12
+	l.outline_modulate = Color(0, 0, 0, 0.9)
+	get_tree().current_scene.add_child(l)
+	l.global_position = pos + Vector3(randf_range(-0.2, 0.2), 0.3, randf_range(-0.2, 0.2))
+	var tw := l.create_tween().set_parallel(true)
+	tw.tween_property(l, "global_position:y", l.global_position.y + 1.3, 0.75)
+	tw.tween_property(l, "modulate:a", 0.0, 0.5).set_delay(0.25)
+	tw.chain().tween_callback(l.queue_free)
