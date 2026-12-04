@@ -6,10 +6,11 @@ const Fx = preload("res://fx.gd")
 const Sfx = preload("res://sfx.gd")
 const BulletS = preload("res://bullet.gd")
 const GrenadeS = preload("res://grenade.gd")
+const ArmIK = preload("res://arm_ik.gd")
 
 var hud = null
-var hp := 100.0
-var max_hp := 100.0
+var hp := 500.0
+var max_hp := 500.0
 var ammo := 30
 var reserve := 90
 var grenades := 3
@@ -22,6 +23,7 @@ var cam: Camera3D
 var holder: Node3D
 var ap: AnimationPlayer
 var gun: Node3D
+var arm_ik = null
 var knife_node: Node3D = null
 
 var fire_cd := 0.0
@@ -57,6 +59,16 @@ func _ready() -> void:
 	add_child(holder)
 	gun = CharUtil.add_gun(holder, 0.95, Vector3(0.2, 1.25, -0.3))
 	knife_node = CharUtil.add_knife(holder, 3, 0.35)
+	var mdl := holder.get_node_or_null("Model") as Node3D
+	if mdl != null:
+		var sk := CharUtil.find_skeleton(mdl)
+		if sk != null:
+			var ik = ArmIK.new()
+			holder.add_child(ik)
+			if ik.setup(sk, holder, gun.get_node("GripR"), gun.get_node("GripL")):
+				arm_ik = ik
+			else:
+				ik.queue_free()
 
 	cam_pivot = Node3D.new()
 	cam_pivot.position = Vector3(0, 1.6, 0)
@@ -140,6 +152,8 @@ func _physics_process(delta: float) -> void:
 		global_position = spawn_pos
 		velocity = Vector3.ZERO
 
+	_update_lock()
+
 	# timers
 	fire_cd -= delta
 	lock_t -= delta
@@ -196,6 +210,24 @@ func _physics_process(delta: float) -> void:
 		play_anim("idle")
 
 
+# crosshair ke saamne dushman ho to target lock (HUD me red cross). 5 ray = mobile par aasaan lock
+func _update_lock() -> void:
+	var b := cam.global_transform.basis
+	var from := cam.global_position
+	var locked := false
+	for o in [Vector2(0, 0), Vector2(0.025, 0), Vector2(-0.025, 0), Vector2(0, 0.03), Vector2(0, -0.03)]:
+		var d: Vector3 = (-b.z + b.x * o.x + b.y * o.y).normalized()
+		var q := PhysicsRayQueryParameters3D.create(from, from + d * 120.0, 5)
+		q.exclude = [get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			var col = hit["collider"]
+			if col is Node and (col as Node).is_in_group("enemies"):
+				locked = true
+				break
+	hud.target_locked = locked
+
+
 func start_reload() -> void:
 	if reload_t > 0.0 or ammo >= 30 or reserve <= 0:
 		return
@@ -216,7 +248,7 @@ func shoot() -> void:
 	d += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.004
 	d = d.normalized()
 	var b = BulletS.new()
-	b.setup(self, muzzle, d * 110.0, 14.0, 5)
+	b.setup(self, muzzle, d * 90.0, 60.0, 5)
 	var scene := get_tree().current_scene
 	scene.add_child(b)
 	Fx.muzzle_flash(scene, muzzle, true, d)
@@ -262,7 +294,7 @@ func stab() -> void:
 func take_damage(amount: float, _from_pos: Vector3) -> void:
 	if not alive:
 		return
-	hp -= amount
+	hp -= amount * 0.5
 	if hud != null:
 		hud.flash_damage()
 	var now := Time.get_ticks_msec()
@@ -308,7 +340,12 @@ func _process(delta: float) -> void:
 		var gp := 0.0
 		if face_cam_t > 0.0:
 			gp = clampf(pitch, -0.6, 0.6) * 0.9
-		CharUtil.update_gun(gun, gp)
+		var chest := false
+		if arm_ik != null:
+			var want := 1.0 if (alive and reload_t <= 0.0 and lock_t <= 0.0) else 0.0
+			arm_ik.weight = move_toward(arm_ik.weight, want, delta * 10.0)
+			chest = arm_ik.weight > 0.5
+		CharUtil.update_gun(gun, gp, chest)
 		var knife_on := knife_node != null and knife_node.visible
 		var throwing := lock_t > 0.0 and lock_anim == "throw"
 		gun.visible = not knife_on and not throwing
