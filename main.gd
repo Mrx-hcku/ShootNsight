@@ -780,8 +780,9 @@ func _build_tentacle() -> void:
 		var inw: Vector3 = inward[i]
 		var side := tn.cross(inw).normalized()
 		var r: float = radii[i]
-		for sgn in [-1.0, 1.0]:
-			var dir := (inw * cos(0.55) + side * sin(0.55) * sgn).normalized()
+		for sgn_v in [-1.0, 1.0]:
+			var sgn: float = sgn_v
+			var dir: Vector3 = (inw * cos(0.55) + side * sin(0.55) * sgn).normalized()
 			var pos := (pts[i] as Vector3) + dir * (r * 0.98)
 			var sr := r * 0.42
 			var yb := dir
