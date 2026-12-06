@@ -8,6 +8,7 @@ const BulletS = preload("res://bullet.gd")
 const GrenadeS = preload("res://grenade.gd")
 const ArmIK = preload("res://arm_ik.gd")
 const Settings = preload("res://settings.gd")
+const VehicleS = preload("res://vehicle.gd")
 
 var hud = null
 var hp := 500.0
@@ -100,6 +101,7 @@ func _ready() -> void:
 	cam.current = true
 	arm.add_child(cam)
 	spring_arm = arm
+	call_deferred("_spawn_start_jeep")
 
 
 func get_aim_point() -> Vector3:
@@ -407,6 +409,25 @@ func _process(delta: float) -> void:
 
 
 # ---------------- gaadi ----------------
+
+# game shuru hote hi jeep player ke paas (daayen-aage) khadi hoti hai. Pehle se koi gaadi ho to nayi nahi banti.
+func _spawn_start_jeep() -> void:
+	if not get_tree().get_nodes_in_group("vehicles").is_empty():
+		return
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var base := global_position + Vector3(4.5, 0.0, -3.5)
+	var pos := base + Vector3(0, 0.6, 0)
+	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 6.0, 0), base + Vector3(0, -20.0, 0), 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		pos = hit["position"] + Vector3(0, 0.6, 0)
+	var v := CharacterBody3D.new()
+	v.set_script(VehicleS)
+	v.rotation.y = 0.6
+	get_parent().add_child(v)
+	v.global_position = pos
+
 
 var exiting := false
 var enter_t := 0.0

@@ -427,6 +427,10 @@ static func update_gun(gun: Node3D, pitch: float = 0.0, chest: bool = false, aim
 			var rs: Vector3 = skel.global_transform * skel.get_bone_global_pose(ri).origin
 			var ls: Vector3 = skel.global_transform * skel.get_bone_global_pose(li).origin
 			var mid := (rs + ls) * 0.5
+			# bone ki jagah galat nikle (gun hawa me tangi dikhe) to character ki unchai se kandhe ka andaza lo
+			var expect := holder.global_position + Vector3(0, 1.42, 0)
+			if mid.distance_to(expect) > 0.4:
+				mid = expect
 			var ln := 0.9
 			if gun.has_meta("len"):
 				ln = float(gun.get_meta("len"))
@@ -438,4 +442,7 @@ static func update_gun(gun: Node3D, pitch: float = 0.0, chest: bool = false, aim
 			var gb := hbasis * Basis(Vector3.RIGHT, extra)
 			gun.global_transform = Transform3D(gb, mid + hbasis * o)
 			return
+	var hand_expect := holder.global_position + Vector3(0, 1.0, 0)
+	if hand.distance_to(hand_expect) > 1.6:
+		hand = hand_expect
 	gun.global_transform = Transform3D(hbasis, hand + hbasis * off)

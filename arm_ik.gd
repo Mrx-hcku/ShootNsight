@@ -8,6 +8,9 @@ const CURL := [[0.9, 1.1, 0.8], [1.0, 1.2, 0.9], [1.1, 1.2, 0.9], [1.2, 1.2, 0.9
 var skel: Skeleton3D
 var holder: Node3D
 var weight := 0.0  # 0 = sirf animation, 1 = poora IK
+# player.gd har frame ye do value bhejta hai (nishana upar/neeche, aur AIM/READY pose). Na hon to player.gd me error aata hai.
+var aim_pitch := 0.0
+var aim_k := 1.0
 var chains: Array = []
 
 
