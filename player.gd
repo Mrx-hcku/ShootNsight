@@ -43,6 +43,10 @@ var recoil_yaw := 0.0
 var lock_tick := 0.0
 var locked_node: Node3D = null
 var shooting_t := 0.0
+var aim_k := 0.0
+var driving = null
+var spring_arm: SpringArm3D = null
+var near_vehicle = null
 
 
 func _ready() -> void:
@@ -64,7 +68,7 @@ func _ready() -> void:
 	holder = b["holder"]
 	ap = b["ap"]
 	add_child(holder)
-	gun = CharUtil.add_gun(holder, 0.95, Vector3(0.2, 1.25, -0.3))
+	gun = CharUtil.add_gun(holder, 0.82, Vector3(0.2, 1.25, -0.3))
 	knife_node = CharUtil.add_knife(holder, 3, 0.35)
 	var mdl := holder.get_node_or_null("Model") as Node3D
 	if mdl != null:
@@ -95,6 +99,7 @@ func _ready() -> void:
 	cam.fov = 70.0
 	cam.current = true
 	arm.add_child(cam)
+	spring_arm = arm
 
 
 func get_aim_point() -> Vector3:
@@ -145,6 +150,11 @@ func _physics_process(delta: float) -> void:
 	recoil_yaw = move_toward(recoil_yaw, 0.0, delta * rec_speed)
 	cam_pivot.rotation = Vector3(pitch + recoil, yaw + recoil_yaw, 0)
 	cam.fov = lerpf(cam.fov, 66.0 if shooting_t > 0.0 else 70.0, minf(1.0, 10.0 * delta))
+
+	# gaadi: paas ho to GAADI button, baithe ho to chalao
+	_vehicle_logic(delta)
+	if driving != null:
+		return
 
 	# movement
 	var mv: Vector2 = hud.move_vec
@@ -264,7 +274,7 @@ func start_reload() -> void:
 func shoot() -> void:
 	ammo -= 1
 	fire_cd = 0.12
-	face_cam_t = 0.5
+	face_cam_t = 1.3
 	shooting_t = 0.25
 	var aim := get_aim_point()
 	if Settings.aim_assist and is_instance_valid(locked_node):
@@ -367,16 +377,22 @@ func add_shake(a: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if gun != null:
-		var gp := 0.0
-		if face_cam_t > 0.0:
-			gp = clampf(pitch, -0.6, 0.6) * 0.9
+	if spring_arm != null:
+		spring_arm.spring_length = lerpf(spring_arm.spring_length, 7.5 if driving != null else 3.4, minf(1.0, 4.0 * delta))
+	if gun != null and driving == null:
+		# AIM pose: goli chalate waqt ya dushman par nishana ho to kunda kandhe par; warna READY (seene ke saamne)
+		var want_aim := 1.0 if (face_cam_t > 0.0 or shooting_t > 0.0 or hud.target_locked) else 0.0
+		aim_k = move_toward(aim_k, want_aim, delta * 6.0)
+		var aim_p := clampf(pitch + recoil, -0.7, 0.7)
+		var gp := aim_p * aim_k
 		var chest := false
 		if arm_ik != null:
 			var want := 1.0 if (alive and reload_t <= 0.0 and lock_t <= 0.0) else 0.0
 			arm_ik.weight = move_toward(arm_ik.weight, want, delta * 10.0)
+			arm_ik.aim_pitch = aim_p
+			arm_ik.aim_k = aim_k
 			chest = arm_ik.weight > 0.5
-		CharUtil.update_gun(gun, gp, chest)
+		CharUtil.update_gun(gun, gp, chest, aim_k)
 		var knife_on := knife_node != null and knife_node.visible
 		var throwing := lock_t > 0.0 and lock_anim == "throw"
 		gun.visible = not knife_on and not throwing
@@ -388,3 +404,116 @@ func _process(delta: float) -> void:
 		else:
 			cam.h_offset = 0.0
 			cam.v_offset = 0.0
+
+
+# ---------------- gaadi ----------------
+
+var exiting := false
+var enter_t := 0.0
+
+
+func _vehicle_logic(delta: float) -> void:
+	if driving == null:
+		near_vehicle = null
+		var best := 4.5
+		for v in get_tree().get_nodes_in_group("vehicles"):
+			var d: float = (v as Node3D).global_position.distance_to(global_position)
+			if d < best:
+				best = d
+				near_vehicle = v
+		hud.set_use_button(near_vehicle != null, "GAADI")
+		if hud.use_pressed:
+			hud.use_pressed = false
+			if near_vehicle != null:
+				_enter_vehicle(near_vehicle)
+		return
+	# gaadi me hain: seat par rakho, gaadi ki disha me muh
+	var sit := ap != null and ap.has_animation("car_drive")
+	global_position = driving.seat_global()
+	velocity = Vector3.ZERO
+	var f: Vector3 = -driving.global_transform.basis.z
+	holder.rotation.y = atan2(-f.x, -f.z)
+	if exiting:
+		driving.drive_input(0.0, 0.0, true)
+		cam_pivot.rotation = Vector3(pitch, yaw, 0)
+		return
+	hud.set_use_button(true, "UTRO")
+	if hud.use_pressed:
+		hud.use_pressed = false
+		_exit_vehicle()
+		return
+	var mv: Vector2 = hud.move_vec
+	var kb := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
+	if kb.length() > 0.1:
+		mv = kb
+	var braking: bool = hud.fire_held or Input.is_key_pressed(KEY_SPACE)
+	driving.drive_input(-mv.y, mv.x, braking)
+	if sit:
+		if enter_t > 0.0:
+			enter_t -= delta
+		else:
+			var parked := absf(driving.speed) < 0.6 and ap.has_animation("car_idle")
+			play_anim("car_idle" if parked else "car_drive")
+	# camera dheere se gaadi ke peeche aa jata hai (swipe karo to apni marzi se ghumao)
+	if driving.speed > 4.0 and look_buf.length() < 1.0:
+		yaw = lerp_angle(yaw, atan2(-f.x, -f.z), minf(1.0, 1.4 * delta))
+	cam_pivot.rotation = Vector3(pitch, yaw, 0)
+
+
+func _enter_vehicle(v) -> void:
+	driving = v
+	exiting = false
+	collision_layer = 0
+	collision_mask = 0
+	hud.set_driving_ui(true)
+	v.set_driver(true)
+	if spring_arm != null:
+		spring_arm.add_excluded_object(v.get_rid())
+	# baithne ki animation ho to character dikhega, nahi to chhup jayega
+	var sit := ap != null and ap.has_animation("car_drive")
+	holder.visible = sit
+	if sit:
+		if gun != null:
+			gun.visible = false
+		if knife_node != null:
+			knife_node.visible = false
+		if arm_ik != null:
+			arm_ik.weight = 0.0
+		cur_anim = ""
+		enter_t = 0.0
+		if ap.has_animation("car_enter"):
+			play_anim("car_enter")
+			enter_t = ap.get_animation("car_enter").length
+	hud.show_message("Joystick se chalao, BRAKE = rukna, UTRO = nikalna", 3.0)
+
+
+func _exit_vehicle() -> void:
+	if exiting:
+		return
+	var v = driving
+	if ap != null and holder.visible and ap.has_animation("car_exit"):
+		exiting = true
+		cur_anim = ""
+		play_anim("car_exit")
+		await get_tree().create_timer(minf(ap.get_animation("car_exit").length, 1.2)).timeout
+		exiting = false
+	driving = null
+	collision_layer = 2
+	collision_mask = 1
+	holder.visible = true
+	cur_anim = ""
+	hud.set_driving_ui(false)
+	hud.fire_held = false
+	if is_instance_valid(v):
+		v.set_driver(false)
+		if spring_arm != null:
+			spring_arm.remove_excluded_object(v.get_rid())
+		var side: Vector3 = -v.global_transform.basis.x
+		var pos: Vector3 = v.global_position + side * 2.6 + Vector3(0, 2.0, 0)
+		var q := PhysicsRayQueryParameters3D.create(pos + Vector3(0, 4, 0), pos + Vector3(0, -10, 0), 1)
+		q.exclude = [v.get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			pos = hit["position"] + Vector3(0, 0.2, 0)
+		global_position = pos
+	velocity = Vector3.ZERO

@@ -12,9 +12,18 @@ const ANIM_FILES := {
 	"knife": "res://assets/animations/knife.fbx",
 	"hit": "res://assets/animations/hit.fbx",
 	"death": "res://assets/animations/death.fbx",
+	"car_enter": "res://assets/animations/car_enter.fbx",
+	"car_drive": "res://assets/animations/car_drive.fbx",
+	"car_exit": "res://assets/animations/car_exit.fbx",
+	"car_idle": "res://assets/animations/car_idle.fbx",
 }
-const LOOPING := ["idle", "walk", "run", "fire"]
+const LOOPING := ["idle", "walk", "run", "fire", "car_drive", "car_idle"]
 const GUN_FLIP := true  # gun ka muh ulta dikhe to true karo
+# rifle pakadne ke do pose (kandhe ki line ke beech ke point se, character ke hisaab se: x=daayen, y=upar, z=-aage)
+# AIM = kunda (stock) kandhe par, Free Fire jaisa. READY = daudte/chalte waqt seene ke saamne, muh neeche
+const AIM_BUTT := Vector3(0.12, -0.06, 0.0)
+const READY_BUTT := Vector3(0.12, -0.22, -0.02)
+const READY_PITCH := -0.35
 
 static var _src: Dictionary = {}
 
@@ -265,6 +274,7 @@ static func add_gun(holder: Node3D, length: float, pos: Vector3) -> Node3D:
 				pivot.set_meta("bone", hb)
 				pivot.set_meta("holder", holder)
 				pivot.set_meta("off", Vector3(0.0, 0.05, -0.15))
+				pivot.set_meta("len", length)
 				pivot.set_meta("rsh", bone_by_suffix(sk, "RightArm"))
 				pivot.set_meta("lsh", bone_by_suffix(sk, "LeftArm"))
 				pivot.top_level = true
@@ -279,7 +289,7 @@ static func add_gun(holder: Node3D, length: float, pos: Vector3) -> Node3D:
 	pivot.add_child(gr)
 	var gl := Marker3D.new()
 	gl.name = "GripL"
-	gl.position = Vector3(0, -0.07, -length * 0.17)
+	gl.position = Vector3(0, -0.07, -length * 0.13)
 	pivot.add_child(gl)
 	return pivot
 
@@ -396,7 +406,8 @@ static func add_knife(holder: Node3D, index: int, length: float = 0.35) -> Node3
 
 
 # har frame gun ko haath ke paas laata hai. pitch = upar/neeche nishana
-static func update_gun(gun: Node3D, pitch: float = 0.0, chest: bool = false) -> void:
+# aim_k: 0 = READY (rifle seene ke saamne neeche jhuki), 1 = AIM (kunda kandhe par, Free Fire jaisa)
+static func update_gun(gun: Node3D, pitch: float = 0.0, chest: bool = false, aim_k: float = 1.0) -> void:
 	if gun == null or not gun.has_meta("skel"):
 		return
 	var skel: Skeleton3D = gun.get_meta("skel")
@@ -408,7 +419,7 @@ static func update_gun(gun: Node3D, pitch: float = 0.0, chest: bool = false) -> 
 	var hand: Vector3 = skel.global_transform * skel.get_bone_global_pose(bi).origin
 	var hbasis: Basis = holder.global_transform.basis.orthonormalized()
 	hbasis = hbasis * Basis(Vector3.RIGHT, pitch)
-	# chest mode: rifle kandhe/seene ke saamne (PUBG jaisa), dono haath IK se pakadte hain
+	# chest mode: dono haath IK se pakadte hain, rifle kandhe ke paas (AIM) ya seene ke saamne (READY)
 	if chest and gun.has_meta("rsh"):
 		var ri: int = gun.get_meta("rsh")
 		var li: int = gun.get_meta("lsh")
@@ -416,6 +427,15 @@ static func update_gun(gun: Node3D, pitch: float = 0.0, chest: bool = false) -> 
 			var rs: Vector3 = skel.global_transform * skel.get_bone_global_pose(ri).origin
 			var ls: Vector3 = skel.global_transform * skel.get_bone_global_pose(li).origin
 			var mid := (rs + ls) * 0.5
-			gun.global_transform = Transform3D(hbasis, mid + hbasis * Vector3(0.06, -0.15, -0.30))
+			var ln := 0.9
+			if gun.has_meta("len"):
+				ln = float(gun.get_meta("len"))
+			var half := ln * 0.5
+			var rdy_c := READY_BUTT + Vector3(0.0, sin(READY_PITCH), -cos(READY_PITCH)) * half
+			var aim_c := AIM_BUTT + Vector3(0.0, 0.0, -1.0) * half
+			var o := rdy_c.lerp(aim_c, aim_k)
+			var extra := lerpf(READY_PITCH, 0.0, aim_k)
+			var gb := hbasis * Basis(Vector3.RIGHT, extra)
+			gun.global_transform = Transform3D(gb, mid + hbasis * o)
 			return
 	gun.global_transform = Transform3D(hbasis, hand + hbasis * off)

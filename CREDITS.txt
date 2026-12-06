@@ -3,3 +3,4 @@ shootSight credits
 - Rifle: "Stylized Assault Rifle" by Matt Black (Sketchfab)
 - Grenade: by TastyTony (Sketchfab, CC-BY)
 - Knives: "Low Poly Knife Collection" by BUttERflY_Bee (Sketchfab)
+- Jeep: "Willys Jeep Low Poly" by InnocentBaraka (Sketchfab)

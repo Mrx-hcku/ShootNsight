@@ -1,0 +1,231 @@
+extends CharacterBody3D
+# Gaadi (jeep) - arcade driving, GTA jaisa chalana. Phone par halka aur seedha chalta hai.
+# Model: assets/vehicles/jeep.glb (nahi ho to box wali jeep dikhegi, taaki pehle chala ke test ho sake)
+
+const CharUtil = preload("res://char_util.gd")
+const Sfx = preload("res://sfx.gd")
+
+const MODEL_PATHS := ["res://assets/vehicles/jeep.glb", "res://assets/vehicles/jeep.gltf", "res://assets/vehicles/jeep.fbx"]
+const MODEL_LEN := 4.0      # gaadi ki lambai (meter). Model is size me khud fit ho jata hai
+const MODEL_FLIP := false   # gaadi ka muh ulta dikhe (peeche se aage chale) to true karo
+const MAX_FWD := 24.0       # lagbhag 86 km/h
+const MAX_REV := 8.0
+const ACCEL := 14.0
+const SEAT_LOCAL := Vector3(-0.35, 0.45, 0.15)  # driver ki seat (x = baayen, y = floor, z = thoda peeche). Galat dikhe to yahan badlo
+
+var has_driver := false
+var speed := 0.0
+var heading := 0.0
+var in_throttle := 0.0
+var in_steer := 0.0
+var in_brake := false
+var vis: Node3D
+var engine: AudioStreamPlayer3D = null
+var hit_cd := {}
+
+
+func _ready() -> void:
+	add_to_group("vehicles")
+	collision_layer = 1
+	collision_mask = 1
+	floor_max_angle = deg_to_rad(50.0)
+	floor_snap_length = 0.9
+	set_meta("surf", "stone")
+	heading = rotation.y
+	vis = Node3D.new()
+	add_child(vis)
+	var dims := _build_visual()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	var h := clampf(dims.y * 0.65, 0.8, 1.3)
+	bs.size = Vector3(dims.x * 0.9, h, dims.z * 0.92)
+	cs.shape = bs
+	cs.position = Vector3(0, 0.12 + h * 0.5, 0)
+	add_child(cs)
+	var st := Sfx.get_stream("engine")
+	if st != null:
+		engine = AudioStreamPlayer3D.new()
+		engine.stream = st
+		engine.max_distance = 70.0
+		engine.unit_size = 8.0
+		add_child(engine)
+		engine.finished.connect(engine.play)
+
+
+# model dhundho, size aur disha khud theek karo. Return = (chaudai, unchai, lambai)
+func _build_visual() -> Vector3:
+	var scn = null
+	for p in MODEL_PATHS:
+		if ResourceLoader.exists(p):
+			scn = load(p)
+			break
+	if scn != null:
+		var g: Node3D = scn.instantiate()
+		_strip_flat(g)
+		var orient := Node3D.new()
+		vis.add_child(orient)
+		orient.add_child(g)
+		var box := CharUtil.model_aabb(g)
+		if box.size.length() > 0.001:
+			var sz := box.size
+			var len_on_x := sz.x > sz.z
+			var longest := maxf(sz.x, sz.z)
+			var s := MODEL_LEN / maxf(longest, 0.001)
+			g.scale = Vector3.ONE * s
+			g.position = -box.get_center() * s
+			var yaw := PI * 0.5 if len_on_x else 0.0
+			if MODEL_FLIP:
+				yaw += PI
+			orient.rotation.y = yaw
+			orient.position.y = sz.y * s * 0.5
+			var width := (sz.z if len_on_x else sz.x) * s
+			return Vector3(width, sz.y * s, MODEL_LEN)
+	return _placeholder()
+
+
+func _placeholder() -> Vector3:
+	var body := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.8, 0.7, 3.8)
+	body.mesh = bm
+	body.position = Vector3(0, 0.85, 0)
+	var m1 := StandardMaterial3D.new()
+	m1.albedo_color = Color(0.32, 0.38, 0.22)
+	m1.roughness = 0.8
+	body.material_override = m1
+	vis.add_child(body)
+	var cab := MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(1.6, 0.7, 1.7)
+	cab.mesh = cm
+	cab.position = Vector3(0, 1.5, 0.35)
+	var m2 := StandardMaterial3D.new()
+	m2.albedo_color = Color(0.22, 0.27, 0.16)
+	m2.roughness = 0.8
+	cab.material_override = m2
+	vis.add_child(cab)
+	var wm := StandardMaterial3D.new()
+	wm.albedo_color = Color(0.08, 0.08, 0.08)
+	for wx in [-0.95, 0.95]:
+		for wz in [-1.25, 1.25]:
+			var w := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.38
+			cyl.bottom_radius = 0.38
+			cyl.height = 0.35
+			w.mesh = cyl
+			w.rotation.z = PI * 0.5
+			w.position = Vector3(wx, 0.38, wz)
+			w.material_override = wm
+			vis.add_child(w)
+	return Vector3(1.9, 1.9, 3.8)
+
+
+# player yahan se control deta hai
+func drive_input(throttle: float, steer_in: float, brake_on: bool) -> void:
+	in_throttle = clampf(throttle, -1.0, 1.0)
+	in_steer = clampf(steer_in, -1.0, 1.0)
+	in_brake = brake_on
+
+
+func set_driver(on: bool) -> void:
+	has_driver = on
+	if not on:
+		in_throttle = 0.0
+		in_steer = 0.0
+		in_brake = false
+	if engine != null:
+		if on:
+			engine.play()
+		else:
+			engine.stop()
+
+
+func seat_global() -> Vector3:
+	return global_position + global_transform.basis * SEAT_LOCAL
+
+
+func _physics_process(delta: float) -> void:
+	if has_driver:
+		if in_throttle > 0.05:
+			var up_a := ACCEL * in_throttle
+			if speed < 0.0:
+				up_a *= 2.0
+			speed += up_a * delta
+		elif in_throttle < -0.05:
+			var dn_a := ACCEL * -in_throttle
+			if speed > 0.0:
+				dn_a *= 2.2
+			speed -= dn_a * delta
+		else:
+			speed = move_toward(speed, 0.0, 5.0 * delta)
+		if in_brake:
+			speed = move_toward(speed, 0.0, 30.0 * delta)
+	else:
+		speed = move_toward(speed, 0.0, 14.0 * delta)
+	speed = clampf(speed, -MAX_REV, MAX_FWD)
+
+	# mudna: speed ke saath, tez speed par thoda kam
+	var sp_k := clampf(absf(speed) / 6.0, 0.0, 1.0)
+	var steer_rate := 1.8 * sp_k * (1.0 - 0.5 * clampf(absf(speed) / MAX_FWD, 0.0, 1.0))
+	var dirsign := 1.0 if speed >= 0.0 else -1.0
+	heading -= in_steer * steer_rate * dirsign * delta
+	rotation.y = heading
+
+	var fwd := -Basis(Vector3.UP, heading).z
+	var vy := velocity.y
+	velocity = fwd * speed
+	velocity.y = vy - 24.0 * delta
+	move_and_slide()
+
+	# dewar/ped se takrane par speed kam
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		if c.get_normal().y < 0.5:
+			var real := Vector3(velocity.x, 0.0, velocity.z).dot(fwd)
+			speed = lerpf(speed, real, 0.6)
+			break
+
+	# zameen ke dhalaan ke hisaab se gaadi thodi jhukti hai
+	var n_up := get_floor_normal() if is_on_floor() else Vector3.UP
+	var n_local := global_transform.basis.inverse() * n_up
+	var target := Basis(Quaternion(Vector3.UP, n_local.normalized()))
+	vis.basis = vis.basis.slerp(target, minf(1.0, 8.0 * delta))
+
+	if engine != null and engine.playing:
+		engine.pitch_scale = 0.7 + absf(speed) / MAX_FWD * 1.1
+
+	# dushman ko kuchalna (GTA jaisa)
+	if has_driver and speed > 7.0:
+		for e in get_tree().get_nodes_in_group("enemies"):
+			if not is_instance_valid(e):
+				continue
+			var rel: Vector3 = (e as Node3D).global_position - global_position
+			rel.y = 0.0
+			if rel.length() < 2.6 and rel.normalized().dot(fwd) > 0.2:
+				var id: int = e.get_instance_id()
+				var now := Time.get_ticks_msec()
+				if now - int(hit_cd.get(id, 0)) > 600:
+					hit_cd[id] = now
+					e.take_damage(speed * 4.0, global_position)
+
+
+# Sketchfab models me aksar zameen ki gol plate bhi hoti hai. Patli aur gaadi se chaudi mesh hata dete hain.
+func _strip_flat(root: Node3D) -> void:
+	var all := CharUtil.model_aabb(root)
+	var span := maxf(all.size.x, all.size.z)
+	if span < 0.001:
+		return
+	var stack: Array = [root]
+	var kill: Array = []
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D and n != root:
+			var b: AABB = CharUtil.rel_xform(n, root) * (n as MeshInstance3D).get_aabb()
+			if b.size.y < 0.06 * span and maxf(b.size.x, b.size.z) > 0.9 * span:
+				kill.append(n)
+	for n in kill:
+		(n as Node).get_parent().remove_child(n)
+		(n as Node).free()
