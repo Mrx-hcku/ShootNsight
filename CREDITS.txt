@@ -4,3 +4,4 @@ shootSight credits
 - Grenade: by TastyTony (Sketchfab, CC-BY)
 - Knives: "Low Poly Knife Collection" by BUttERflY_Bee (Sketchfab)
 - Jeep: "Willys Jeep Low Poly" by InnocentBaraka (Sketchfab)
+- Explosion VFX: "Ember VFX 3D Lite" by Inkharbor Studio (free, credit optional)

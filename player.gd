@@ -51,6 +51,10 @@ var near_vehicle = null
 var use_layer: CanvasLayer = null
 var use_btn: Button = null
 var use_flag := false
+var drive_layer: CanvasLayer = null
+var drive_btns := {}
+var drive_touch := {}
+var steer_val := 0.0
 
 
 func _ready() -> void:
@@ -77,6 +81,9 @@ func _ready() -> void:
 	var mdl := holder.get_node_or_null("Model") as Node3D
 	if mdl != null:
 		var sk := CharUtil.find_skeleton(mdl)
+		skel_ref = sk
+		if sk != null:
+			hips_bone = CharUtil.bone_by_suffix(sk, "Hips")
 		if sk != null:
 			var ik = ArmIK.new()
 			holder.add_child(ik)
@@ -106,6 +113,7 @@ func _ready() -> void:
 	spring_arm = arm
 	call_deferred("_spawn_start_jeep")
 	_make_use_button()
+	_make_drive_ui()
 
 
 func get_aim_point() -> Vector3:
@@ -435,6 +443,11 @@ func _spawn_start_jeep() -> void:
 
 var exiting := false
 var enter_t := 0.0
+var enter_len := 0.0
+var enter_comp := false
+var enter_end_rel := Vector3.ZERO
+var skel_ref: Skeleton3D = null
+var hips_bone := -1
 
 
 # GAADI/UTRO button: HUD par nirbhar nahi, player khud banata hai (isliye hamesha dikhega)
@@ -472,15 +485,83 @@ func _set_use_button(on: bool, text: String) -> void:
 		use_flag = false
 
 
+# GTA/mobile racing jaisa control: baayen taraf < > (steering), daayen taraf GAS aur BRAKE
+func _make_drive_ui() -> void:
+	drive_layer = CanvasLayer.new()
+	drive_layer.layer = 19
+	drive_layer.visible = false
+	add_child(drive_layer)
+	_drive_btn("left", "<", true, -1, Color(0.2, 0.2, 0.25, 0.75), 50.0, 210.0)
+	_drive_btn("right", ">", true, -1, Color(0.2, 0.2, 0.25, 0.75), 240.0, 400.0)
+	_drive_btn("brake", "BRAKE", false, 1, Color(0.8, 0.15, 0.15, 0.78), -470.0, -300.0)
+	_drive_btn("gas", "GAS", false, 1, Color(0.15, 0.65, 0.2, 0.8), -270.0, -80.0)
+
+
+func _drive_btn(key: String, text: String, from_left: bool, _unused: int, col: Color, x0: float, x1: float) -> void:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var a := 0.0 if from_left else 1.0
+	b.anchor_left = a
+	b.anchor_right = a
+	b.anchor_top = 1.0
+	b.anchor_bottom = 1.0
+	b.offset_left = x0
+	b.offset_right = x1
+	b.offset_top = -280.0
+	b.offset_bottom = -110.0
+	b.add_theme_font_size_override("font_size", 40 if text.length() == 1 else 30)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(24)
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	b.add_theme_stylebox_override("pressed", sb)
+	drive_layer.add_child(b)
+	drive_btns[key] = b
+
+
 func _driving_ui(on: bool) -> void:
+	if drive_layer != null:
+		drive_layer.visible = on
+	if not on:
+		drive_touch.clear()
+		steer_val = 0.0
 	if hud != null and hud.has_method("set_driving_ui"):
 		hud.set_driving_ui(on)
+
+
+func _drive_held(key: String) -> bool:
+	return drive_touch.values().has(key)
+
+
+func _drive_hit(pos: Vector2) -> String:
+	for k in drive_btns:
+		var b: Button = drive_btns[k]
+		if b.get_global_rect().grow(18.0).has_point(pos):
+			return String(k)
+	return ""
 
 
 func _input(event: InputEvent) -> void:
 	if use_btn != null and use_btn.visible and event is InputEventScreenTouch and event.pressed:
 		if use_btn.get_global_rect().grow(16.0).has_point(event.position):
 			use_flag = true
+	if drive_layer != null and drive_layer.visible:
+		if event is InputEventScreenTouch:
+			if event.pressed:
+				var k := _drive_hit(event.position)
+				if k != "":
+					drive_touch[event.index] = k
+			else:
+				drive_touch.erase(event.index)
+		elif event is InputEventScreenDrag:
+			var k2 := _drive_hit(event.position)
+			if k2 != "":
+				drive_touch[event.index] = k2
+			else:
+				drive_touch.erase(event.index)
 
 
 func _vehicle_logic(delta: float) -> void:
@@ -501,6 +582,12 @@ func _vehicle_logic(delta: float) -> void:
 	# gaadi me hain: seat par rakho, gaadi ki disha me muh
 	var sit := ap != null and ap.has_animation("car_drive")
 	global_position = driving.seat_global()
+	# baithne ke animation me character darwaze (baayen) se seat tak aaye, hips ka khisakna sahi ho
+	if enter_comp and enter_t > 0.0 and enter_len > 0.0:
+		var e := smoothstep(0.0, 1.0, 1.0 - enter_t / enter_len)
+		var left: Vector3 = -driving.global_transform.basis.x
+		left.y = 0.0
+		global_position += left.normalized() * 0.9 * (1.0 - e) + (enter_end_rel - _hips_rel())
 	velocity = Vector3.ZERO
 	var f: Vector3 = -driving.global_transform.basis.z
 	holder.rotation.y = atan2(-f.x, -f.z)
@@ -513,12 +600,25 @@ func _vehicle_logic(delta: float) -> void:
 		use_flag = false
 		_exit_vehicle()
 		return
-	var mv: Vector2 = hud.move_vec
-	var kb := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
-	if kb.length() > 0.1:
-		mv = kb
-	var braking: bool = hud.fire_held or Input.is_key_pressed(KEY_SPACE)
-	driving.drive_input(-mv.y, mv.x, braking)
+	# GTA jaisa: GAS = aage, BRAKE = rukna (ruk jaye to peeche), < > = mudna
+	var gas := _drive_held("gas") or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
+	var brk := _drive_held("brake") or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_SPACE)
+	var st_t := 0.0
+	if _drive_held("right") or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		st_t += 1.0
+	if _drive_held("left") or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		st_t -= 1.0
+	steer_val = move_toward(steer_val, st_t, 5.0 * delta)
+	var thr := 0.0
+	var brake_on := false
+	if gas:
+		thr = 1.0
+	elif brk:
+		if driving.speed > 0.8:
+			brake_on = true
+		else:
+			thr = -1.0
+	driving.drive_input(thr, steer_val, brake_on)
 	if sit:
 		if enter_t > 0.0:
 			enter_t -= delta
@@ -529,6 +629,16 @@ func _vehicle_logic(delta: float) -> void:
 	if driving.speed > 4.0 and look_buf.length() < 1.0:
 		yaw = lerp_angle(yaw, atan2(-f.x, -f.z), minf(1.0, 1.4 * delta))
 	cam_pivot.rotation = Vector3(pitch, yaw, 0)
+
+
+# hips ki jagah (player ke origin se, sirf zameen par) - baithne ke animation ka khisakna naapne ke liye
+func _hips_rel() -> Vector3:
+	if skel_ref == null or hips_bone < 0:
+		return Vector3.ZERO
+	var w: Vector3 = skel_ref.global_transform * skel_ref.get_bone_global_pose(hips_bone).origin
+	var r := w - global_position
+	r.y = 0.0
+	return r
 
 
 func _enter_vehicle(v) -> void:
@@ -555,6 +665,15 @@ func _enter_vehicle(v) -> void:
 		if ap.has_animation("car_enter"):
 			play_anim("car_enter")
 			enter_t = ap.get_animation("car_enter").length
+			enter_len = enter_t
+			enter_comp = false
+			# animation ke aakhri frame par hips kahan hain: ek hi frame me seek karke naap lete hain (screen par nahi dikhta)
+			if skel_ref != null and hips_bone >= 0 and enter_len > 0.05:
+				global_position = v.seat_global()
+				ap.seek(enter_len, true)
+				enter_end_rel = _hips_rel()
+				ap.seek(0.0, true)
+				enter_comp = true
 	hud.show_message("Joystick se chalao, BRAKE = rukna, UTRO = nikalna", 3.0)
 
 

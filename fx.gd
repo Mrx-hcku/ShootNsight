@@ -277,7 +277,35 @@ static func _ring(root: Node, pos: Vector3) -> void:
 	tw.chain().tween_callback(mi.queue_free)
 
 
+const EMBER_FIREBALL := "res://addons/ember_vfx_3d_lite/effects/explosion_fireball.tscn"
+
+
+# Ember VFX 3D Lite ka Fireball (flash + aag + shockwave + dhua). Pack na ho ya fail ho to false -> purana effect chalega
+static func _ember_explosion(root: Node, pos: Vector3) -> bool:
+	if not ResourceLoader.exists(EMBER_FIREBALL):
+		return false
+	var packed := load(EMBER_FIREBALL) as PackedScene
+	if packed == null:
+		return false
+	var fx := packed.instantiate()
+	if fx == null or not fx.has_method("play"):
+		if fx != null:
+			fx.queue_free()
+		return false
+	fx.set("autoplay", false)
+	fx.set("one_shot", true)
+	root.add_child(fx)
+	(fx as Node3D).global_position = pos
+	fx.call("play")
+	return true
+
+
 static func explosion(root: Node, pos: Vector3) -> void:
+	if _ember_explosion(root, pos):
+		# mitti/patthar aur zameen ki dhool saath me (Ember me ye nahi hai)
+		_burst(root, pos + Vector3(0, 0.5, 0), 40, 1.4, 6.0, 16.0, -22.0, 0.14, _lit(Color(0.25, 0.17, 0.1)), 55.0)
+		_puff(root, pos + Vector3(0, 0.3, 0), Color(0.45, 0.38, 0.28, 0.6), 18, 1.6, 0.6, -0.5, 88.0, 4.0, 9.0, 2.5)
+		return
 	# 1) roshni ka jhatka
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.7, 0.35)
@@ -301,8 +329,9 @@ static func explosion(root: Node, pos: Vector3) -> void:
 	_puff(root, pos + Vector3(0, 0.3, 0), Color(0.45, 0.38, 0.28, 0.6), 18, 1.6, 0.6, -0.5, 88.0, 4.0, 9.0, 2.5)
 
 
-# phatte ki jagah zameen par kala nishan
+# phatte ki jagah: bada jala hua dag (zameen ki dhalaan ke hisaab se) + der tak uthta dhua aur chingariyan
 static func scorch(root: Node, pos: Vector3) -> void:
+	lingering(root, pos)
 	var r3 := root as Node3D
 	if r3 == null:
 		return
@@ -310,18 +339,98 @@ static func scorch(root: Node, pos: Vector3) -> void:
 	var hit := r3.get_world_3d().direct_space_state.intersect_ray(q)
 	if hit.is_empty():
 		return
-	var mi := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.orientation = PlaneMesh.FACE_Y
-	quad.size = Vector2(5.0, 5.0)
-	mi.mesh = quad
-	var m := _alpha(Color(1, 1, 1, 1))
-	m.albedo_texture = radial_tex(Color(0.02, 0.02, 0.02, 0.7), Color(0.02, 0.02, 0.02, 0.0))
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(mi)
-	mi.global_position = hit["position"] + Vector3(0, 0.05, 0)
-	var tw := mi.create_tween()
-	tw.tween_interval(12.0)
-	tw.tween_property(m, "albedo_color:a", 0.0, 6.0)
-	tw.tween_callback(mi.queue_free)
+	var n: Vector3 = hit["normal"]
+	var tilt := Basis(Quaternion(Vector3.UP, n)) * Basis(Vector3.UP, randf() * TAU)
+	# 2 parat: bahar halki rakh, andar gehra kala dag
+	var layers := [[8.0, Color(0.06, 0.05, 0.04, 0.45), 0.04], [4.6, Color(0.01, 0.01, 0.01, 0.88), 0.07]]
+	for L in layers:
+		var mi := MeshInstance3D.new()
+		var quad := QuadMesh.new()
+		quad.orientation = PlaneMesh.FACE_Y
+		var sz: float = L[0]
+		quad.size = Vector2(sz, sz)
+		mi.mesh = quad
+		var col: Color = L[1]
+		var m := _alpha(Color(1, 1, 1, 1))
+		m.albedo_texture = radial_tex(col, Color(col.r, col.g, col.b, 0.0))
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+		var lift: float = L[2]
+		mi.global_transform = Transform3D(tilt, (hit["position"] as Vector3) + n * lift)
+		var tw := mi.create_tween()
+		tw.tween_interval(25.0)
+		tw.tween_property(m, "albedo_color:a", 0.0, 8.0)
+		tw.tween_callback(mi.queue_free)
+
+
+# phatne ke baad kuch der tak dhua uthta rahe aur chingariyan udti rahein
+static func lingering(root: Node, pos: Vector3, duration: float = 7.0) -> void:
+	var smoke := CPUParticles3D.new()
+	smoke.amount = 16
+	smoke.lifetime = 3.5
+	smoke.one_shot = false
+	smoke.explosiveness = 0.0
+	smoke.direction = Vector3.UP
+	smoke.spread = 18.0
+	smoke.initial_velocity_min = 0.8
+	smoke.initial_velocity_max = 1.8
+	smoke.gravity = Vector3(0, 0.5, 0)
+	smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	smoke.emission_sphere_radius = 1.2
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 8
+	sm.rings = 4
+	smoke.mesh = sm
+	smoke.material_override = _soft()
+	var cv := Curve.new()
+	cv.max_value = 4.0
+	cv.add_point(Vector2(0.0, 0.6))
+	cv.add_point(Vector2(1.0, 3.2))
+	smoke.scale_amount_curve = cv
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.15, 1.0])
+	g.colors = PackedColorArray([Color(0.15, 0.14, 0.13, 0.0), Color(0.15, 0.14, 0.13, 0.5), Color(0.2, 0.19, 0.18, 0.0)])
+	smoke.color_ramp = g
+	root.add_child(smoke)
+	smoke.global_position = pos + Vector3(0, 0.3, 0)
+	smoke.emitting = true
+	var t1 := smoke.create_tween()
+	t1.tween_interval(duration)
+	t1.tween_callback(func(): smoke.emitting = false)
+	t1.tween_interval(smoke.lifetime + 0.5)
+	t1.tween_callback(smoke.queue_free)
+
+	var emb := CPUParticles3D.new()
+	emb.amount = 10
+	emb.lifetime = 1.6
+	emb.one_shot = false
+	emb.explosiveness = 0.0
+	emb.direction = Vector3.UP
+	emb.spread = 25.0
+	emb.initial_velocity_min = 1.5
+	emb.initial_velocity_max = 3.5
+	emb.gravity = Vector3(0, -2.0, 0)
+	emb.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	emb.emission_sphere_radius = 1.5
+	var em := SphereMesh.new()
+	em.radius = 0.04
+	em.height = 0.08
+	em.radial_segments = 6
+	em.rings = 3
+	emb.mesh = em
+	emb.material_override = _mat(Color(1.0, 0.5, 0.1), 3.0)
+	var g2 := Gradient.new()
+	g2.offsets = PackedFloat32Array([0.0, 1.0])
+	g2.colors = PackedColorArray([Color(1, 0.7, 0.3, 1.0), Color(1, 0.3, 0.05, 0.0)])
+	emb.color_ramp = g2
+	root.add_child(emb)
+	emb.global_position = pos + Vector3(0, 0.2, 0)
+	emb.emitting = true
+	var t2 := emb.create_tween()
+	t2.tween_interval(minf(duration, 3.5))
+	t2.tween_callback(func(): emb.emitting = false)
+	t2.tween_interval(emb.lifetime + 0.3)
+	t2.tween_callback(emb.queue_free)

@@ -11,7 +11,7 @@ const MODEL_FLIP := false   # gaadi ka muh ulta dikhe (peeche se aage chale) to 
 const MAX_FWD := 24.0       # lagbhag 86 km/h
 const MAX_REV := 8.0
 const ACCEL := 14.0
-const SEAT_LOCAL := Vector3(-0.35, 0.45, 0.15)  # driver ki seat (x = baayen, y = floor, z = thoda peeche). Galat dikhe to yahan badlo
+const SEAT_LOCAL := Vector3(-0.35, 0.40, 0.65)  # driver ki seat (x = baayen, y = floor, z = thoda peeche). Galat dikhe to yahan badlo
 
 var has_driver := false
 var speed := 0.0
@@ -22,12 +22,14 @@ var in_brake := false
 var vis: Node3D
 var engine: AudioStreamPlayer3D = null
 var hit_cd := {}
+const WATER_Y := -1.5       # pani ki satah (main.gd me pani yahi unchai par hai). Gaadi pani ke upar chalti hai
+var sunk := false           # purani script ke liye (ab use nahi hota)
 
 
 func _ready() -> void:
 	add_to_group("vehicles")
 	collision_layer = 1
-	collision_mask = 1
+	collision_mask = 1 | 128   # 128 = pani ki satah (sirf gaadi ke liye)
 	floor_max_angle = deg_to_rad(50.0)
 	floor_snap_length = 0.9
 	set_meta("surf", "stone")
@@ -35,13 +37,33 @@ func _ready() -> void:
 	vis = Node3D.new()
 	add_child(vis)
 	var dims := _build_visual()
+	# body ka box zameen se thoda upar, aur pahiyon ki jagah 2 gole: dhalaan par gaadi pahiyon par tikti hai, box ke kone par nahi
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	var h := clampf(dims.y * 0.65, 0.8, 1.3)
-	bs.size = Vector3(dims.x * 0.9, h, dims.z * 0.92)
+	bs.size = Vector3(dims.x * 0.9, 0.7, dims.z * 0.92)
 	cs.shape = bs
-	cs.position = Vector3(0, 0.12 + h * 0.5, 0)
+	cs.position = Vector3(0, 0.75, 0)
 	add_child(cs)
+	for wz in [-1.1, 1.1]:
+		var cw := CollisionShape3D.new()
+		var sp := SphereShape3D.new()
+		sp.radius = 0.5
+		cw.shape = sp
+		cw.position = Vector3(0, 0.5, wz)
+		add_child(cw)
+	# pani ki satah par chalne ke liye dikhai na dene wali zameen (sirf gaadi isse takrati hai)
+	if get_tree().get_nodes_in_group("water_floor").is_empty():
+		var wf := StaticBody3D.new()
+		wf.add_to_group("water_floor")
+		wf.collision_layer = 128
+		wf.collision_mask = 0
+		wf.position = Vector3(0, WATER_Y - 1.0, 0)
+		var wcs := CollisionShape3D.new()
+		var wb := BoxShape3D.new()
+		wb.size = Vector3(900, 2, 900)
+		wcs.shape = wb
+		wf.add_child(wcs)
+		get_parent().add_child.call_deferred(wf)
 	var st := Sfx.get_stream("engine")
 	if st != null:
 		engine = AudioStreamPlayer3D.new()
@@ -164,7 +186,10 @@ func _physics_process(delta: float) -> void:
 			speed = move_toward(speed, 0.0, 30.0 * delta)
 	else:
 		speed = move_toward(speed, 0.0, 14.0 * delta)
-	speed = clampf(speed, -MAX_REV, MAX_FWD)
+	# pani me gaadi bahut dheemi ho jati hai
+	var in_water := global_position.y < WATER_Y + 0.3
+	var top := MAX_FWD * 0.7 if in_water else MAX_FWD
+	speed = clampf(speed, -MAX_REV, top)
 
 	# mudna: speed ke saath, tez speed par thoda kam
 	var sp_k := clampf(absf(speed) / 6.0, 0.0, 1.0)
@@ -187,11 +212,33 @@ func _physics_process(delta: float) -> void:
 			speed = lerpf(speed, real, 0.6)
 			break
 
-	# zameen ke dhalaan ke hisaab se gaadi thodi jhukti hai
-	var n_up := get_floor_normal() if is_on_floor() else Vector3.UP
-	var n_local := global_transform.basis.inverse() * n_up
-	var target := Basis(Quaternion(Vector3.UP, n_local.normalized()))
-	vis.basis = vis.basis.slerp(target, minf(1.0, 8.0 * delta))
+	# 4 pahiyon ke neeche zameen/pani dhundho: gaadi usi ke hisaab se jhukti aur uthti hai (hawa me latakti nahi)
+	var gb := global_transform.basis
+	var space := get_world_3d().direct_space_state
+	var pts: Array = []
+	for woff in [Vector3(-0.8, 0, -1.2), Vector3(0.8, 0, -1.2), Vector3(-0.8, 0, 1.2), Vector3(0.8, 0, 1.2)]:
+		var o: Vector3 = global_position + gb * woff
+		var rq := PhysicsRayQueryParameters3D.create(o + Vector3(0, 1.2, 0), o + Vector3(0, -2.5, 0), 1 | 128)
+		rq.exclude = [get_rid()]
+		var rh := space.intersect_ray(rq)
+		if rh.is_empty():
+			break
+		pts.append(rh["position"])
+	if pts.size() == 4:
+		var p0: Vector3 = pts[0]
+		var p1: Vector3 = pts[1]
+		var p2: Vector3 = pts[2]
+		var p3: Vector3 = pts[3]
+		var fwd_v := ((p0 + p1) - (p2 + p3)) * 0.5
+		var right_v := ((p1 + p3) - (p0 + p2)) * 0.5
+		var nrm := right_v.cross(fwd_v).normalized()
+		if nrm.y < 0.3:
+			nrm = Vector3.UP
+		var n_local := gb.inverse() * nrm
+		var target := Basis(Quaternion(Vector3.UP, n_local.normalized()))
+		vis.basis = vis.basis.slerp(target, minf(1.0, 10.0 * delta))
+		var dy := clampf((p0.y + p1.y + p2.y + p3.y) * 0.25 - global_position.y, -0.5, 0.4)
+		vis.position.y = lerpf(vis.position.y, dy, minf(1.0, 10.0 * delta))
 
 	if engine != null and engine.playing:
 		engine.pitch_scale = 0.7 + absf(speed) / MAX_FWD * 1.1
