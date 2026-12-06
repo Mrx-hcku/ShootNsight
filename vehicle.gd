@@ -62,6 +62,7 @@ func _build_visual() -> Vector3:
 	if scn != null:
 		var g: Node3D = scn.instantiate()
 		_strip_flat(g)
+		_fix_materials(g)
 		var orient := Node3D.new()
 		vis.add_child(orient)
 		orient.add_child(g)
@@ -224,8 +225,28 @@ func _strip_flat(root: Node3D) -> void:
 			stack.append(c)
 		if n is MeshInstance3D and n != root:
 			var b: AABB = CharUtil.rel_xform(n, root) * (n as MeshInstance3D).get_aabb()
-			if b.size.y < 0.06 * span and maxf(b.size.x, b.size.z) > 0.9 * span:
+			if b.size.y < 0.04 * span and b.size.x > 0.95 * all.size.x and b.size.z > 0.95 * all.size.z:
 				kill.append(n)
 	for n in kill:
 		(n as Node).get_parent().remove_child(n)
 		(n as Node).free()
+
+
+# model aar-paar na dikhe: dono taraf se dikhne wale (double-sided) aur opaque materials
+func _fix_materials(root: Node) -> void:
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			for i in mi.mesh.get_surface_count():
+				var m := mi.get_active_material(i)
+				if m is BaseMaterial3D:
+					var d := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
+					d.cull_mode = BaseMaterial3D.CULL_DISABLED
+					d.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+					mi.set_surface_override_material(i, d)

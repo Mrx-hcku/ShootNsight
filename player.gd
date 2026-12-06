@@ -48,6 +48,9 @@ var aim_k := 0.0
 var driving = null
 var spring_arm: SpringArm3D = null
 var near_vehicle = null
+var use_layer: CanvasLayer = null
+var use_btn: Button = null
+var use_flag := false
 
 
 func _ready() -> void:
@@ -102,6 +105,7 @@ func _ready() -> void:
 	arm.add_child(cam)
 	spring_arm = arm
 	call_deferred("_spawn_start_jeep")
+	_make_use_button()
 
 
 func get_aim_point() -> Vector3:
@@ -433,6 +437,52 @@ var exiting := false
 var enter_t := 0.0
 
 
+# GAADI/UTRO button: HUD par nirbhar nahi, player khud banata hai (isliye hamesha dikhega)
+func _make_use_button() -> void:
+	use_layer = CanvasLayer.new()
+	use_layer.layer = 20
+	add_child(use_layer)
+	use_btn = Button.new()
+	use_btn.text = "GAADI"
+	use_btn.focus_mode = Control.FOCUS_NONE
+	use_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	use_btn.anchor_left = 1.0
+	use_btn.anchor_right = 1.0
+	use_btn.offset_left = -270.0
+	use_btn.offset_right = -130.0
+	use_btn.offset_top = 150.0
+	use_btn.offset_bottom = 215.0
+	use_btn.add_theme_font_size_override("font_size", 26)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.1, 0.6, 0.2, 0.8)
+	sb.set_corner_radius_all(14)
+	use_btn.add_theme_stylebox_override("normal", sb)
+	use_btn.add_theme_stylebox_override("hover", sb)
+	use_btn.add_theme_stylebox_override("pressed", sb)
+	use_btn.visible = false
+	use_layer.add_child(use_btn)
+
+
+func _set_use_button(on: bool, text: String) -> void:
+	if use_btn == null:
+		return
+	use_btn.visible = on
+	use_btn.text = text
+	if not on:
+		use_flag = false
+
+
+func _driving_ui(on: bool) -> void:
+	if hud != null and hud.has_method("set_driving_ui"):
+		hud.set_driving_ui(on)
+
+
+func _input(event: InputEvent) -> void:
+	if use_btn != null and use_btn.visible and event is InputEventScreenTouch and event.pressed:
+		if use_btn.get_global_rect().grow(16.0).has_point(event.position):
+			use_flag = true
+
+
 func _vehicle_logic(delta: float) -> void:
 	if driving == null:
 		near_vehicle = null
@@ -442,9 +492,9 @@ func _vehicle_logic(delta: float) -> void:
 			if d < best:
 				best = d
 				near_vehicle = v
-		hud.set_use_button(near_vehicle != null, "GAADI")
-		if hud.use_pressed:
-			hud.use_pressed = false
+		_set_use_button(near_vehicle != null, "GAADI")
+		if use_flag:
+			use_flag = false
 			if near_vehicle != null:
 				_enter_vehicle(near_vehicle)
 		return
@@ -458,9 +508,9 @@ func _vehicle_logic(delta: float) -> void:
 		driving.drive_input(0.0, 0.0, true)
 		cam_pivot.rotation = Vector3(pitch, yaw, 0)
 		return
-	hud.set_use_button(true, "UTRO")
-	if hud.use_pressed:
-		hud.use_pressed = false
+	_set_use_button(true, "UTRO")
+	if use_flag:
+		use_flag = false
 		_exit_vehicle()
 		return
 	var mv: Vector2 = hud.move_vec
@@ -486,7 +536,7 @@ func _enter_vehicle(v) -> void:
 	exiting = false
 	collision_layer = 0
 	collision_mask = 0
-	hud.set_driving_ui(true)
+	_driving_ui(true)
 	v.set_driver(true)
 	if spring_arm != null:
 		spring_arm.add_excluded_object(v.get_rid())
@@ -523,7 +573,7 @@ func _exit_vehicle() -> void:
 	collision_mask = 1
 	holder.visible = true
 	cur_anim = ""
-	hud.set_driving_ui(false)
+	_driving_ui(false)
 	hud.fire_held = false
 	if is_instance_valid(v):
 		v.set_driver(false)
