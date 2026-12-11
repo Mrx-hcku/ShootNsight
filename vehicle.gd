@@ -11,7 +11,12 @@ const MODEL_FLIP := false   # gaadi ka muh ulta dikhe (peeche se aage chale) to 
 const MAX_FWD := 24.0       # lagbhag 86 km/h
 const MAX_REV := 8.0
 const ACCEL := 14.0
-const SEAT_LOCAL := Vector3(-0.35, 0.40, 0.65)  # driver ki seat (x = baayen, y = floor, z = thoda peeche). Galat dikhe to yahan badlo
+# jeep.glb ko naapkar nikale gaye numbers (gaadi ke apne naap me: x = baayen(-)/daayen(+), y = upar, z = aage(-)/peeche(+)):
+#   steering wheel ka centre (-0.40, 1.43, 0.09), driver seat ki gaddi upar se y=1.02, floor y=0.58, pedal y=0.72, pahiye ki dhuri z=-1.34 aur z=+1.10
+# DRIVER_HIPS = baithe hue driver ki kamar (hips) kahan rahe. Mixamo ke car_drive pose me haath steering par aur pair floor/pedal par isi se aate hain.
+const DRIVER_HIPS := Vector3(-0.42, 1.14, 0.25)
+# purane 'kood ke baithna' (animation files na hone par) ke liye: driver ke pair ka floor wala point
+const SEAT_LOCAL := Vector3(-0.42, 0.50, 0.25)
 
 var has_driver := false
 var speed := 0.0
@@ -24,6 +29,15 @@ var engine: AudioStreamPlayer3D = null
 var hit_cd := {}
 const WATER_Y := -1.5       # pani ki satah (main.gd me pani yahi unchai par hai). Gaadi pani ke upar chalti hai
 var sunk := false           # purani script ke liye (ab use nahi hota)
+# driver ke haath/pair kahan rakhne hain (seat se): steering wheel ka centre aur pedal ki jagah. Galat dikhe to yahan badlo
+const HAND_R_POS := Vector3(-0.20, 1.56, -0.04)   # steering wheel par daayen haath (10-2 baje ki pakad)
+const HAND_L_POS := Vector3(-0.60, 1.56, -0.04)
+const FOOT_R_POS := Vector3(-0.35, 0.72, -0.30)   # pedal
+const FOOT_L_POS := Vector3(-0.58, 0.64, -0.20)
+var hand_r: Marker3D
+var hand_l: Marker3D
+var foot_r: Marker3D
+var foot_l: Marker3D
 
 
 func _ready() -> void:
@@ -37,19 +51,23 @@ func _ready() -> void:
 	vis = Node3D.new()
 	add_child(vis)
 	var dims := _build_visual()
+	hand_r = _marker(HAND_R_POS)
+	hand_l = _marker(HAND_L_POS)
+	foot_r = _marker(FOOT_R_POS)
+	foot_l = _marker(FOOT_L_POS)
 	# body ka box zameen se thoda upar, aur pahiyon ki jagah 2 gole: dhalaan par gaadi pahiyon par tikti hai, box ke kone par nahi
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	bs.size = Vector3(dims.x * 0.9, 0.7, dims.z * 0.92)
+	bs.size = Vector3(1.9, 0.7, dims.z * 0.92)
 	cs.shape = bs
 	cs.position = Vector3(0, 0.75, 0)
 	add_child(cs)
-	for wz in [-1.1, 1.1]:
+	for wz in [-1.34, 1.10]:
 		var cw := CollisionShape3D.new()
 		var sp := SphereShape3D.new()
-		sp.radius = 0.5
+		sp.radius = 0.46
 		cw.shape = sp
-		cw.position = Vector3(0, 0.5, wz)
+		cw.position = Vector3(0, 0.46, wz)
 		add_child(cw)
 	# pani ki satah par chalne ke liye dikhai na dene wali zameen (sirf gaadi isse takrati hai)
 	if get_tree().get_nodes_in_group("water_floor").is_empty():
@@ -164,8 +182,21 @@ func set_driver(on: bool) -> void:
 			engine.stop()
 
 
+# driver gaadi ke dikhne wale hisse (jo dhalaan par jhukta hai) ke saath chipka rahe, isliye vis ke hisaab se
+# baithe driver ki kamar (hips) ki jagah, gaadi ke saath jhukti hui
+func hips_global() -> Vector3:
+	return vis.global_transform * DRIVER_HIPS
+
+
 func seat_global() -> Vector3:
-	return global_position + global_transform.basis * SEAT_LOCAL
+	return vis.global_transform * SEAT_LOCAL
+
+
+func _marker(p: Vector3) -> Marker3D:
+	var m := Marker3D.new()
+	m.position = p
+	vis.add_child(m)
+	return m
 
 
 func _physics_process(delta: float) -> void:
@@ -216,7 +247,7 @@ func _physics_process(delta: float) -> void:
 	var gb := global_transform.basis
 	var space := get_world_3d().direct_space_state
 	var pts: Array = []
-	for woff in [Vector3(-0.8, 0, -1.2), Vector3(0.8, 0, -1.2), Vector3(-0.8, 0, 1.2), Vector3(0.8, 0, 1.2)]:
+	for woff in [Vector3(-0.8, 0, -1.34), Vector3(0.8, 0, -1.34), Vector3(-0.8, 0, 1.10), Vector3(0.8, 0, 1.10)]:
 		var o: Vector3 = global_position + gb * woff
 		var rq := PhysicsRayQueryParameters3D.create(o + Vector3(0, 1.2, 0), o + Vector3(0, -2.5, 0), 1 | 128)
 		rq.exclude = [get_rid()]

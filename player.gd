@@ -9,12 +9,25 @@ const GrenadeS = preload("res://grenade.gd")
 const ArmIK = preload("res://arm_ik.gd")
 const Settings = preload("res://settings.gd")
 const VehicleS = preload("res://vehicle.gd")
+const GunShopS = preload("res://gun_shop.gd")
+const WeaponDB = preload("res://weapons.gd")
+# Mixamo ke car_enter / car_drive / car_exit asli tareeke se chalte hain (neeche ke setup se jeep ke hisaab se fit hote hain).
+# Teeno me se koi file na ho to chhota 'kood ke baithna' chalega.
+const ANIM_SPEED := 1.4       # baithne/utarne ka animation itna tez (1.0 = asli speed, 5 sec lambi hai)
+const DRIVE_IK := false       # true = driver ke haath/pair steering aur pedal par IK se bithao (vehicle.gd ke WHEEL_OFF/FOOT_OFF se)
 
 var hud = null
 var hp := 500.0
 var max_hp := 500.0
 var ammo := 30
 var reserve := 90
+var weapon_id := ""
+var weapon: Dictionary = {}
+var inv: Dictionary = {}          # id -> {"ammo": int, "reserve": int}  (jo guns khareedi hain)
+var fire_was := false
+var shop_open := false
+var slot_layer: CanvasLayer = null
+var slot_btns: Array = []         # [id, Button]
 var grenades := 3
 var alive := true
 
@@ -78,12 +91,21 @@ func _ready() -> void:
 	add_child(holder)
 	gun = CharUtil.add_gun(holder, 0.82, Vector3(0.2, 1.25, -0.3))
 	knife_node = CharUtil.add_knife(holder, 3, 0.35)
+	weapon_id = WeaponDB.start_id()
+	weapon = WeaponDB.get_weapon(weapon_id)
+	if weapon.is_empty():
+		weapon = WeaponDB.fallback()
+		weapon_id = String(weapon["id"])
+	inv[weapon_id] = {"ammo": ammo, "reserve": reserve}
+	_make_slots()
 	var mdl := holder.get_node_or_null("Model") as Node3D
 	if mdl != null:
 		var sk := CharUtil.find_skeleton(mdl)
 		skel_ref = sk
 		if sk != null:
 			hips_bone = CharUtil.bone_by_suffix(sk, "Hips")
+			lleg_bone = CharUtil.bone_by_suffix(sk, "LeftUpLeg")
+			rleg_bone = CharUtil.bone_by_suffix(sk, "RightUpLeg")
 		if sk != null:
 			var ik = ArmIK.new()
 			holder.add_child(ik)
@@ -112,6 +134,7 @@ func _ready() -> void:
 	arm.add_child(cam)
 	spring_arm = arm
 	call_deferred("_spawn_start_jeep")
+	call_deferred("_spawn_gun_shop")
 	_make_use_button()
 	_make_drive_ui()
 
@@ -205,7 +228,7 @@ func _physics_process(delta: float) -> void:
 	if reload_t > 0.0:
 		reload_t -= delta
 		if reload_t <= 0.0:
-			var need := 30 - ammo
+			var need := int(weapon["mag"]) - ammo
 			var take := mini(need, reserve)
 			ammo += take
 			reserve -= take
@@ -222,12 +245,16 @@ func _physics_process(delta: float) -> void:
 		hud.knife_pressed = false
 		if lock_t <= 0.0:
 			stab()
-	var want_fire: bool = hud.fire_held or Input.is_key_pressed(KEY_J) or (Settings.auto_fire and hud.target_locked and reload_t <= 0.0)
-	if want_fire and fire_cd <= 0.0 and reload_t <= 0.0 and lock_t <= 0.0:
+	var manual_fire: bool = hud.fire_held or Input.is_key_pressed(KEY_J)
+	var want_fire: bool = manual_fire or (Settings.auto_fire and hud.target_locked and reload_t <= 0.0)
+	# semi-auto guns (pistol, shotgun...): har goli ke liye button dobara dabana padta hai
+	var trigger_ok: bool = bool(weapon["auto"]) or not manual_fire or not fire_was
+	if want_fire and trigger_ok and fire_cd <= 0.0 and reload_t <= 0.0 and lock_t <= 0.0:
 		if ammo > 0:
 			shoot()
 		else:
 			start_reload()
+	fire_was = manual_fire
 
 	# facing
 	var face_dir := Vector3.ZERO
@@ -279,15 +306,15 @@ func _update_lock(delta: float) -> void:
 
 
 func start_reload() -> void:
-	if reload_t > 0.0 or ammo >= 30 or reserve <= 0:
+	if reload_t > 0.0 or ammo >= int(weapon["mag"]) or reserve <= 0:
 		return
-	reload_t = 1.8
+	reload_t = float(weapon["reload"])
 	Sfx.play2d(get_tree().current_scene, "reload")
 
 
 func shoot() -> void:
 	ammo -= 1
-	fire_cd = 0.12
+	fire_cd = float(weapon["rate"])
 	face_cam_t = 1.3
 	shooting_t = 0.25
 	var aim := get_aim_point()
@@ -299,12 +326,15 @@ func shoot() -> void:
 	if d.length() < 1.5:
 		d = -cam.global_transform.basis.z * 10.0
 	d = d.normalized()
-	d += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.004
-	d = d.normalized()
-	var b = BulletS.new()
-	b.setup(self, muzzle, d * 90.0, 60.0, 5)
 	var scene := get_tree().current_scene
-	scene.add_child(b)
+	var pellets := int(weapon["pellets"])
+	var spread := float(weapon["spread"])
+	var dmg := float(weapon["damage"])
+	for pi in pellets:
+		var dd := (d + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * maxf(spread, 0.004)).normalized()
+		var b = BulletS.new()
+		b.setup(self, muzzle, dd * 90.0, dmg, 5)
+		scene.add_child(b)
 	Fx.muzzle_flash(scene, muzzle, true, d)
 	Sfx.play2d(scene, "fire", -3.0)
 	recoil = minf(recoil + 0.011, 0.14)
@@ -372,6 +402,86 @@ func heal(n: float) -> void:
 	hp = minf(max_hp, hp + n)
 
 
+# ---------------- weapons (shop se khareedi hui guns) ----------------
+func give_weapon(id: String) -> void:
+	if inv.has(id):
+		return
+	var e: Dictionary = WeaponDB.get_weapon(id)
+	if e.is_empty():
+		return
+	inv[id] = {"ammo": int(e["mag"]), "reserve": int(e["reserve"])}
+	_refresh_slots()
+
+
+func add_weapon_ammo(id: String, n: int) -> void:
+	if id == weapon_id:
+		reserve += n
+	elif inv.has(id):
+		inv[id]["reserve"] = int(inv[id]["reserve"]) + n
+
+
+func equip(id: String) -> void:
+	if not inv.has(id) or id == weapon_id:
+		return
+	inv[weapon_id] = {"ammo": ammo, "reserve": reserve}
+	weapon_id = id
+	weapon = WeaponDB.get_weapon(id)
+	ammo = int(inv[id]["ammo"])
+	reserve = int(inv[id]["reserve"])
+	reload_t = 0.0
+	fire_cd = 0.25
+	CharUtil.set_gun_model(gun, weapon)
+	_refresh_slots()
+
+
+# neeche beech me khareedi hui guns ke chhote button (Free Fire jaisa weapon slot). Ek hi gun ho to nahi dikhte
+func _make_slots() -> void:
+	slot_layer = CanvasLayer.new()
+	slot_layer.layer = 17
+	add_child(slot_layer)
+	_refresh_slots()
+
+
+func _refresh_slots() -> void:
+	for pair in slot_btns:
+		(pair[1] as Button).queue_free()
+	slot_btns.clear()
+	if slot_layer == null:
+		return
+	var ids: Array = []
+	for e in WeaponDB.all():
+		if inv.has(e["id"]):
+			ids.append(e["id"])
+	if ids.size() < 2:
+		return
+	var w := 150.0
+	var gap := 10.0
+	var total := ids.size() * w + (ids.size() - 1) * gap
+	for i in ids.size():
+		var id: String = ids[i]
+		var b := Button.new()
+		b.text = String(WeaponDB.get_weapon(id).get("name", id)).to_upper()
+		b.focus_mode = Control.FOCUS_NONE
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_theme_font_size_override("font_size", 22)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.15, 0.6, 0.25, 0.85) if id == weapon_id else Color(0.1, 0.1, 0.14, 0.7)
+		sb.set_corner_radius_all(12)
+		b.add_theme_stylebox_override("normal", sb)
+		b.add_theme_stylebox_override("hover", sb)
+		b.add_theme_stylebox_override("pressed", sb)
+		b.anchor_left = 0.5
+		b.anchor_right = 0.5
+		b.anchor_top = 1.0
+		b.anchor_bottom = 1.0
+		b.offset_left = -total * 0.5 + i * (w + gap)
+		b.offset_right = b.offset_left + w
+		b.offset_top = -84.0
+		b.offset_bottom = -26.0
+		slot_layer.add_child(b)
+		slot_btns.append([id, b])
+
+
 func add_ammo(n: int) -> void:
 	reserve += n
 
@@ -423,6 +533,26 @@ func _process(delta: float) -> void:
 # ---------------- gaadi ----------------
 
 # game shuru hote hi jeep player ke paas (daayen-aage) khadi hoti hai. Pehle se koi gaadi ho to nayi nahi banti.
+# game shuru hote hi spawn ke paas gun shop (shopkeeper ke saath). Pehle se ho to dobara nahi banti.
+func _spawn_gun_shop() -> void:
+	if not get_tree().get_nodes_in_group("gun_shop").is_empty():
+		return
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var base := global_position + Vector3(-9.0, 0.0, -5.0)
+	var pos := base
+	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 8.0, 0), base + Vector3(0, -20.0, 0), 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		pos = hit["position"]
+	var shop = GunShopS.new()
+	shop.player = self
+	var d := global_position - pos
+	shop.rotation.y = atan2(d.x, d.z)
+	get_parent().add_child(shop)
+	shop.global_position = pos
+
+
 func _spawn_start_jeep() -> void:
 	if not get_tree().get_nodes_in_group("vehicles").is_empty():
 		return
@@ -443,6 +573,23 @@ func _spawn_start_jeep() -> void:
 
 var exiting := false
 var enter_t := 0.0
+var car_state := ""           # "", "enter", "blend", "drive", "exit"
+var ca_t := 0.0
+var ca_len := 0.0
+var ca_anim_len := 1.0
+var ca_D := Vector3.ZERO
+var ca_E0 := Vector3.ZERO
+var ca_E1 := Vector3.ZERO
+var ca_delta := 0.0
+var ca_off := Vector3.ZERO
+var ca_y0 := 0.0
+var ca_y1 := 0.0
+var lleg_bone := -1
+var real_drive := false
+var rleg_bone := -1
+var enter_from := Vector3.ZERO
+var enter_hop := false
+var sit_frozen := false
 var enter_len := 0.0
 var enter_comp := false
 var enter_end_rel := Vector3.ZERO
@@ -545,6 +692,12 @@ func _drive_hit(pos: Vector2) -> String:
 
 
 func _input(event: InputEvent) -> void:
+	if slot_layer != null and slot_layer.visible and event is InputEventScreenTouch and event.pressed:
+		for pair in slot_btns:
+			var sbtn: Button = pair[1]
+			if sbtn.get_global_rect().grow(6.0).has_point(event.position):
+				equip(String(pair[0]))
+				return
 	if use_btn != null and use_btn.visible and event is InputEventScreenTouch and event.pressed:
 		if use_btn.get_global_rect().grow(16.0).has_point(event.position):
 			use_flag = true
@@ -565,8 +718,13 @@ func _input(event: InputEvent) -> void:
 
 
 func _vehicle_logic(delta: float) -> void:
+	if slot_layer != null:
+		slot_layer.visible = driving == null and not shop_open and alive
 	if driving == null:
 		near_vehicle = null
+		if holder.rotation.x != 0.0 or holder.rotation.z != 0.0:
+			holder.rotation.x = 0.0
+			holder.rotation.z = 0.0
 		var best := 4.5
 		for v in get_tree().get_nodes_in_group("vehicles"):
 			var d: float = (v as Node3D).global_position.distance_to(global_position)
@@ -579,9 +737,17 @@ func _vehicle_logic(delta: float) -> void:
 			if near_vehicle != null:
 				_enter_vehicle(near_vehicle)
 		return
+	# baithne / utarne ka animation chal raha ho to wahi sab sambhalta hai
+	if _car_anim_step(delta):
+		return
 	# gaadi me hain: seat par rakho, gaadi ki disha me muh
-	var sit := ap != null and ap.has_animation("car_drive")
+	var sit := ap != null and (ap.has_animation("car_idle") or ap.has_animation("car_drive"))
 	global_position = driving.seat_global()
+	if real_drive and car_state == "drive":
+		global_position = driving.hips_global() - driving.vis.global_transform.basis.orthonormalized() * ca_D
+	if enter_hop and enter_t > 0.0 and enter_len > 0.0:
+		var eh := smoothstep(0.0, 1.0, 1.0 - enter_t / enter_len)
+		global_position = enter_from.lerp(driving.seat_global(), eh) + Vector3(0, sin(eh * PI) * 0.45, 0)
 	# baithne ke animation me character darwaze (baayen) se seat tak aaye, hips ka khisakna sahi ho
 	if enter_comp and enter_t > 0.0 and enter_len > 0.0:
 		var e := smoothstep(0.0, 1.0, 1.0 - enter_t / enter_len)
@@ -591,6 +757,11 @@ func _vehicle_logic(delta: float) -> void:
 	velocity = Vector3.ZERO
 	var f: Vector3 = -driving.global_transform.basis.z
 	holder.rotation.y = atan2(-f.x, -f.z)
+	# driver gaadi ke saath jhukta hai (dhalaan par seedha khada nahi rehta), isliye uski body gaadi ke dikhne wale hisse ke jaisi
+	holder.global_transform = Transform3D(driving.vis.global_transform.basis.orthonormalized(), holder.global_position)
+	if DRIVE_IK and arm_ik != null and sit:
+		arm_ik.weight = move_toward(arm_ik.weight, 1.0, 4.0 * delta)
+		arm_ik.leg_weight = move_toward(arm_ik.leg_weight, 1.0, 4.0 * delta)
 	if exiting:
 		driving.drive_input(0.0, 0.0, true)
 		cam_pivot.rotation = Vector3(pitch, yaw, 0)
@@ -622,9 +793,8 @@ func _vehicle_logic(delta: float) -> void:
 	if sit:
 		if enter_t > 0.0:
 			enter_t -= delta
-		else:
-			var parked := absf(driving.speed) < 0.6 and ap.has_animation("car_idle")
-			play_anim("car_idle" if parked else "car_drive")
+		if not sit_frozen:
+			_freeze_sit_pose()
 	# camera dheere se gaadi ke peeche aa jata hai (swipe karo to apni marzi se ghumao)
 	if driving.speed > 4.0 and look_buf.length() < 1.0:
 		yaw = lerp_angle(yaw, atan2(-f.x, -f.z), minf(1.0, 1.4 * delta))
@@ -641,9 +811,40 @@ func _hips_rel() -> Vector3:
 	return r
 
 
+func _real_anims_ok() -> bool:
+	if ap == null or skel_ref == null or hips_bone < 0 or lleg_bone < 0 or rleg_bone < 0:
+		return false
+	return ap.has_animation("car_enter") and ap.has_animation("car_drive") and ap.has_animation("car_exit")
+
+
+# animation ke ek pal par: [hips ki jagah (holder ke hisaab se), character ka muh kis disha me (yaw)]
+func _measure_pose(anim_name: String, t: float) -> Array:
+	ap.play(anim_name, 0.0)
+	ap.seek(t, true)
+	var hw: Vector3 = skel_ref.global_transform * skel_ref.get_bone_global_pose(hips_bone).origin
+	var lw: Vector3 = skel_ref.global_transform * skel_ref.get_bone_global_pose(lleg_bone).origin
+	var rw: Vector3 = skel_ref.global_transform * skel_ref.get_bone_global_pose(rleg_bone).origin
+	var hl: Vector3 = holder.global_transform.affine_inverse() * hw
+	var lat: Vector3 = holder.global_transform.basis.inverse() * (lw - rw)
+	lat.y = 0.0
+	var fwd := lat.cross(Vector3.UP)
+	return [hl, atan2(fwd.x, fwd.z)]
+
+
+func _ground_y(p: Vector3, excl: RID, fallback: float) -> float:
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3(0, 3.0, 0), p + Vector3(0, -8.0, 0), 1)
+	q.exclude = [excl]
+	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	if h.is_empty():
+		return fallback
+	return h["position"].y
+
+
 func _enter_vehicle(v) -> void:
 	driving = v
 	exiting = false
+	car_state = ""
+	real_drive = false
 	collision_layer = 0
 	collision_mask = 0
 	_driving_ui(true)
@@ -651,59 +852,204 @@ func _enter_vehicle(v) -> void:
 	if spring_arm != null:
 		spring_arm.add_excluded_object(v.get_rid())
 	# baithne ki animation ho to character dikhega, nahi to chhup jayega
-	var sit := ap != null and ap.has_animation("car_drive")
+	var sit := ap != null and (ap.has_animation("car_idle") or ap.has_animation("car_drive"))
 	holder.visible = sit
+	sit_frozen = false
+	enter_hop = false
+	enter_comp = false
+	enter_t = 0.0
 	if sit:
 		if gun != null:
 			gun.visible = false
 		if knife_node != null:
 			knife_node.visible = false
+		cur_anim = ""
+		enter_from = global_position
 		if arm_ik != null:
 			arm_ik.weight = 0.0
-		cur_anim = ""
-		enter_t = 0.0
-		if ap.has_animation("car_enter"):
-			play_anim("car_enter")
-			enter_t = ap.get_animation("car_enter").length
-			enter_len = enter_t
-			enter_comp = false
-			# animation ke aakhri frame par hips kahan hain: ek hi frame me seek karke naap lete hain (screen par nahi dikhta)
-			if skel_ref != null and hips_bone >= 0 and enter_len > 0.05:
-				global_position = v.seat_global()
-				ap.seek(enter_len, true)
-				enter_end_rel = _hips_rel()
-				ap.seek(0.0, true)
-				enter_comp = true
-	hud.show_message("Joystick se chalao, BRAKE = rukna, UTRO = nikalna", 3.0)
+			arm_ik.leg_weight = 0.0
+			if DRIVE_IK:
+				arm_ik.use_vehicle(v)
+		if _real_anims_ok():
+			_start_real_enter(v)
+		else:
+			# animation files poori na ho: chhota 'kood ke baithna'
+			enter_len = 0.5
+			enter_t = 0.5
+			enter_hop = true
+			_freeze_sit_pose()
+	hud.show_message("GAS = chalao, BRAKE = rukna, UTRO = nikalna", 3.0)
+
+
+# car_enter ko jeep ke hisaab se fit karo: animation ka aakhri pal = car_drive wala baithne ka pose, usi seat par
+func _start_real_enter(v) -> void:
+	var anim_len: float = ap.get_animation("car_enter").length
+	var d := _measure_pose("car_drive", 0.0)
+	var e1 := _measure_pose("car_enter", anim_len)
+	var e0 := _measure_pose("car_enter", 0.0)
+	ca_D = d[0]
+	ca_E0 = e0[0]
+	ca_E1 = e1[0]
+	ca_delta = float(d[1]) - float(e1[1])
+	var vb: Basis = v.vis.global_transform.basis.orthonormalized()
+	var rh := vb * Basis(Vector3.UP, ca_delta)
+	var pos0: Vector3 = v.hips_global() - rh * ca_E1
+	var start_w := pos0 + rh * ca_E0
+	ca_off = Vector3(enter_from.x - start_w.x, 0.0, enter_from.z - start_w.z)
+	ca_y0 = enter_from.y
+	ca_anim_len = anim_len
+	ca_len = anim_len / ANIM_SPEED
+	ca_t = 0.0
+	car_state = "enter"
+	real_drive = true
+	ap.speed_scale = ANIM_SPEED
+	ap.play("car_enter", 0.0)
+	cur_anim = "car_enter"
+
+
+# car_exit ko jeep ke hisaab se fit karo: animation seat se shuru hoke jeep ke baayen taraf zameen par khatam hota hai
+func _start_real_exit(v) -> void:
+	var anim_len: float = ap.get_animation("car_exit").length
+	var d := _measure_pose("car_drive", 0.0)
+	var x0 := _measure_pose("car_exit", 0.0)
+	var x1 := _measure_pose("car_exit", anim_len)
+	ca_D = d[0]
+	ca_E0 = x0[0]
+	ca_E1 = x1[0]
+	ca_delta = float(d[1]) - float(x0[1])
+	var vb: Basis = v.vis.global_transform.basis.orthonormalized()
+	var rx := vb * Basis(Vector3.UP, ca_delta)
+	var pos0: Vector3 = v.hips_global() - rx * ca_E0
+	var end_w := pos0 + rx * ca_E1
+	ca_y1 = _ground_y(end_w, v.get_rid(), v.global_position.y)
+	ca_anim_len = anim_len
+	ca_len = anim_len / ANIM_SPEED
+	ca_t = 0.0
+	car_state = "exit"
+	_set_use_button(false, "")
+	ap.speed_scale = ANIM_SPEED
+	ap.play("car_exit", 0.0)
+	cur_anim = "car_exit"
+
+
+# enter / blend / exit ke dauran har frame. true = abhi animation chal rahi hai (baaki control band)
+func _car_anim_step(delta: float) -> bool:
+	if car_state == "" or car_state == "drive":
+		return false
+	var v = driving
+	var vb: Basis = v.vis.global_transform.basis.orthonormalized()
+	v.drive_input(0.0, 0.0, true)
+	cam_pivot.rotation = Vector3(pitch, yaw, 0)
+	velocity = Vector3.ZERO
+	ca_t += delta
+	var h_star: Vector3 = v.hips_global()
+	var drive_o: Vector3 = h_star - vb * ca_D
+	var p := clampf(ap.current_animation_position / ca_anim_len, 0.0, 1.0)
+	if car_state == "enter":
+		var rh := vb * Basis(Vector3.UP, ca_delta)
+		var pos: Vector3 = h_star - rh * ca_E1
+		# zameen se jeep ke floor tak uthna: animation ke 'pair chadhane' wale hisse me
+		pos.y = lerpf(ca_y0, pos.y, smoothstep(0.45, 0.68, p))
+		var k := 1.0 - smoothstep(0.0, 1.0, ca_t / 0.35)
+		global_position = pos + ca_off * k
+		holder.global_transform = Transform3D(rh, global_position)
+		if p >= 0.995 or ca_t >= ca_len + 0.4:
+			car_state = "blend"
+			ca_t = 0.0
+			ap.speed_scale = 1.0
+			ap.play("car_drive", 0.3)
+			cur_anim = "car_drive"
+		return true
+	if car_state == "blend":
+		var f := smoothstep(0.0, 1.0, ca_t / 0.35)
+		var rh_end := vb * Basis(Vector3.UP, ca_delta)
+		var pos_end: Vector3 = h_star - rh_end * ca_E1
+		var rb := vb * Basis(Vector3.UP, ca_delta * (1.0 - f))
+		global_position = pos_end.lerp(drive_o, f)
+		holder.global_transform = Transform3D(rb, global_position)
+		if ca_t >= 0.35:
+			car_state = "drive"
+			ap.pause()
+			sit_frozen = true
+		return true
+	if car_state == "exit":
+		var rx := vb * Basis(Vector3.UP, ca_delta)
+		var pos3: Vector3 = h_star - rx * ca_E0
+		pos3.y = lerpf(pos3.y, ca_y1, smoothstep(0.33, 0.52, p))
+		global_position = pos3
+		holder.global_transform = Transform3D(rx, global_position)
+		if p >= 0.995 or ca_t >= ca_len + 0.4:
+			var hw: Vector3 = pos3 + rx * ca_E1
+			_complete_exit(Vector3(hw.x, ca_y1, hw.z), rx.get_euler().y)
+		return true
+	return false
+
+
+# baithe hue pose ko ek frame par rok do (sirf purane 'kood ke baithna' wale raste me)
+func _freeze_sit_pose() -> void:
+	if ap == null:
+		return
+	var nm := "car_idle" if ap.has_animation("car_idle") else "car_drive"
+	if not ap.has_animation(nm):
+		return
+	ap.play(nm, 0.0)
+	ap.seek(0.0, true)
+	ap.pause()
+	cur_anim = nm
+	sit_frozen = true
 
 
 func _exit_vehicle() -> void:
-	if exiting:
+	if driving == null or car_state == "exit" or car_state == "enter" or car_state == "blend":
 		return
 	var v = driving
-	if ap != null and holder.visible and ap.has_animation("car_exit"):
-		exiting = true
-		cur_anim = ""
-		play_anim("car_exit")
-		await get_tree().create_timer(minf(ap.get_animation("car_exit").length, 1.2)).timeout
-		exiting = false
+	if car_state == "drive" and _real_anims_ok() and holder.visible:
+		_start_real_exit(v)
+		return
+	# animation na ho to seedha jeep ke baayen taraf zameen par
+	var pos: Vector3 = global_position
+	if is_instance_valid(v):
+		var side: Vector3 = -v.global_transform.basis.x
+		pos = v.global_position + side * 2.6 + Vector3(0, 2.0, 0)
+		var q := PhysicsRayQueryParameters3D.create(pos + Vector3(0, 4, 0), pos + Vector3(0, -10, 0), 1)
+		q.exclude = [v.get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			pos = hit["position"] + Vector3(0, 0.2, 0)
+	_complete_exit(pos, holder.rotation.y)
+
+
+# bahar aane ka aakhri kaam (animation ke baad ya seedha): control wapas player ko
+func _complete_exit(end_pos: Vector3, face_yaw: float) -> void:
+	var v = driving
 	driving = null
+	car_state = ""
+	real_drive = false
+	exiting = false
 	collision_layer = 2
 	collision_mask = 1
 	holder.visible = true
-	cur_anim = ""
+	holder.rotation = Vector3(0.0, face_yaw, 0.0)
+	global_position = end_pos + Vector3(0, 0.1, 0)
+	sit_frozen = false
+	enter_hop = false
+	enter_comp = false
+	if arm_ik != null:
+		arm_ik.use_gun()
+		arm_ik.weight = 0.0
+	if ap != null:
+		ap.speed_scale = 1.0
+		if ap.has_animation("idle"):
+			ap.play("idle", 0.0)
+			cur_anim = "idle"
+		else:
+			cur_anim = ""
+	else:
+		cur_anim = ""
 	_driving_ui(false)
 	hud.fire_held = false
 	if is_instance_valid(v):
 		v.set_driver(false)
 		if spring_arm != null:
 			spring_arm.remove_excluded_object(v.get_rid())
-		var side: Vector3 = -v.global_transform.basis.x
-		var pos: Vector3 = v.global_position + side * 2.6 + Vector3(0, 2.0, 0)
-		var q := PhysicsRayQueryParameters3D.create(pos + Vector3(0, 4, 0), pos + Vector3(0, -10, 0), 1)
-		q.exclude = [v.get_rid()]
-		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if not hit.is_empty():
-			pos = hit["position"] + Vector3(0, 0.2, 0)
-		global_position = pos
 	velocity = Vector3.ZERO
