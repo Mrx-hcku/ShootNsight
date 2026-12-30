@@ -7,6 +7,7 @@ const HudS = preload("res://hud.gd")
 const Sfx = preload("res://sfx.gd")
 const CharUtil = preload("res://char_util.gd")
 const Settings = preload("res://settings.gd")
+const City = preload("res://city.gd")
 
 const GRID := 151
 const CELL := 2.0
@@ -90,7 +91,7 @@ func _ready() -> void:
 	_build_terrain()
 	_build_water()
 	_build_far_world()
-	_build_village()
+	City.build(self)
 	_build_trees()
 	_build_rocks_bushes()
 	_build_grass()
@@ -130,6 +131,8 @@ func height_at(x: float, z: float) -> float:
 	# kinaron par zameen paani me utarti hai (tapu jaisa)
 	var edge := smoothstep(115.0, 150.0, maxf(absf(x), absf(z)))
 	h = lerpf(h, -2.8, edge)
+	# city ke neeche zameen bilkul sapaat
+	h = lerpf(h, 0.5, smoothstep(78.0, 66.0, maxf(absf(x), absf(z))))
 	return h
 
 
@@ -395,7 +398,7 @@ func _build_trees() -> void:
 		var x := rng.randf_range(-140.0, 140.0)
 		var z := rng.randf_range(-140.0, 140.0)
 		var h := height_at(x, z)
-		if h < 0.2 or h > 20.0 or Vector2(x, z).length() < 30.0:
+		if h < 0.2 or h > 20.0 or City.inside(x, z):
 			continue
 		var p := Vector3(x, h, z)
 		var ok := true
@@ -495,7 +498,7 @@ func _build_rocks_bushes() -> void:
 		var x := rng.randf_range(-140.0, 140.0)
 		var z := rng.randf_range(-140.0, 140.0)
 		var h := height_at(x, z)
-		if h < 0.3 or Vector2(x, z).length() < 26.0:
+		if h < 0.3 or City.inside(x, z):
 			continue
 		if rocks.size() < 90 and rng.randf() < 0.4:
 			rocks.append(Vector3(x, h, z))
@@ -598,7 +601,7 @@ func _build_grass() -> void:
 		var x := rng.randf_range(-140.0, 140.0)
 		var z := rng.randf_range(-140.0, 140.0)
 		var h := height_at(x, z)
-		if h < 0.4 or h > 18.0:
+		if h < 0.4 or h > 18.0 or City.inside(x, z):
 			continue
 		pts.append(Vector3(x, h, z))
 	var mm := MultiMesh.new()
@@ -655,6 +658,8 @@ func _build_boulders(rock_mesh: Mesh, rng: RandomNumberGenerator) -> void:
 		var x := rng.randf_range(-140.0, 140.0)
 		var z := rng.randf_range(-140.0, 140.0)
 		var h := height_at(x, z)
+		if City.inside(x, z):
+			continue
 		if h < 0.5 or Vector2(x, z).length() < 34.0:
 			continue
 		pts.append(Vector3(x, h, z))
