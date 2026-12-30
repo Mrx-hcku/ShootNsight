@@ -9,8 +9,19 @@ const GrenadeS = preload("res://grenade.gd")
 const ArmIK = preload("res://arm_ik.gd")
 const Settings = preload("res://settings.gd")
 const VehicleS = preload("res://vehicle.gd")
-const GunShopS = preload("res://gun_shop.gd")
-const WeaponDB = preload("res://weapons.gd")
+
+# abhi ke liye sirf ek rifle (weapons.gd aane tak)
+class WeaponDB:
+	const RIFLE := {"id": "rifle", "name": "Rifle", "mag": 30, "reserve": 90, "reload": 1.8, "rate": 0.12, "auto": true, "pellets": 1, "spread": 0.012, "damage": 25.0}
+	static func start_id() -> String:
+		return "rifle"
+	static func get_weapon(_id: String) -> Dictionary:
+		return RIFLE
+	static func fallback() -> Dictionary:
+		return RIFLE
+	static func all() -> Array:
+		return [RIFLE]
+
 # Mixamo ke car_enter / car_drive / car_exit asli tareeke se chalte hain (neeche ke setup se jeep ke hisaab se fit hote hain).
 # Teeno me se koi file na ho to chhota 'kood ke baithna' chalega.
 const ANIM_SPEED := 1.4       # baithne/utarne ka animation itna tez (1.0 = asli speed, 5 sec lambi hai)
@@ -134,7 +145,6 @@ func _ready() -> void:
 	arm.add_child(cam)
 	spring_arm = arm
 	call_deferred("_spawn_start_jeep")
-	call_deferred("_spawn_gun_shop")
 	_make_use_button()
 	_make_drive_ui()
 
@@ -430,7 +440,6 @@ func equip(id: String) -> void:
 	reserve = int(inv[id]["reserve"])
 	reload_t = 0.0
 	fire_cd = 0.25
-	CharUtil.set_gun_model(gun, weapon)
 	_refresh_slots()
 
 
@@ -533,26 +542,6 @@ func _process(delta: float) -> void:
 # ---------------- gaadi ----------------
 
 # game shuru hote hi jeep player ke paas (daayen-aage) khadi hoti hai. Pehle se koi gaadi ho to nayi nahi banti.
-# game shuru hote hi spawn ke paas gun shop (shopkeeper ke saath). Pehle se ho to dobara nahi banti.
-func _spawn_gun_shop() -> void:
-	if not get_tree().get_nodes_in_group("gun_shop").is_empty():
-		return
-	await get_tree().physics_frame
-	await get_tree().physics_frame
-	var base := global_position + Vector3(-9.0, 0.0, -5.0)
-	var pos := base
-	var q := PhysicsRayQueryParameters3D.create(base + Vector3(0, 8.0, 0), base + Vector3(0, -20.0, 0), 1)
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	if not hit.is_empty():
-		pos = hit["position"]
-	var shop = GunShopS.new()
-	shop.player = self
-	var d := global_position - pos
-	shop.rotation.y = atan2(d.x, d.z)
-	get_parent().add_child(shop)
-	shop.global_position = pos
-
-
 func _spawn_start_jeep() -> void:
 	if not get_tree().get_nodes_in_group("vehicles").is_empty():
 		return
