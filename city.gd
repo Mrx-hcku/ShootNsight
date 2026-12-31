@@ -4,6 +4,8 @@ extends RefCounted
 const Interior = preload("res://interior.gd")
 const Hotel = preload("res://hotel.gd")
 const Big = preload("res://big.gd")
+const Gfx = preload("res://gfx.gd")
+const Nav = preload("res://nav.gd")
 const HALF := 66.0
 const ROADS := [-62.0, -31.0, 0.0, 31.0, 62.0]
 
@@ -207,6 +209,9 @@ static func build(main: Node3D) -> void:
 				hb.set_meta("surf", "stone")
 				main.add_child(hb)
 				Hotel.build(main, hb, walls[1])
+				Gfx.hotel(hb)
+				Nav.add(main, hb, Vector3(20, 22, 22))
+				Gfx.screen(main)
 				continue
 			var bb := StaticBody3D.new()
 			bb.collision_layer = 1
@@ -215,6 +220,9 @@ static func build(main: Node3D) -> void:
 			bb.set_meta("surf", "stone")
 			main.add_child(bb)
 			Big.build(main, bb, walls[rng.randi() % walls.size()], (bx * 4 + bz) % 6)
+			Gfx.building(bb, (bx * 4 + bz) % 6)
+			if (bx * 4 + bz) % 6 >= 4: # jahan gangster rehte hain
+				Nav.add(main, bb, Vector3(20, 9, 19))
 	_many(main, _box(Vector3(1, 0.35, 1)), _flat(Color(0.40, 0.38, 0.35), 0.9), ledges, 0.0)
 	_many(main, _box(Vector3(0.4, 0.55, 0.85)), _flat(Color(0.72, 0.72, 0.70), 0.5, 0.3), ac, 60.0)
 	_many(main, _box(Vector3(1.1, 0.08, 4.6)), _flat(Color(0.32, 0.07, 0.05), 0.85), awnings, 80.0)

@@ -63,6 +63,8 @@ var lock_t := 0.0
 var lock_anim := ""
 var cur_anim := ""
 var moving := 0.0
+var path := PackedVector3Array()
+var path_t := 0.0
 
 
 func _ready() -> void:
@@ -251,8 +253,33 @@ func _move_to(pos: Vector3, speed: float) -> void:
 	d.y = 0.0
 	if d.length() < 0.3:
 		return
-	want_dir = _avoid(d.normalized())
+	var step := _nav_step(pos)
+	if step != Vector3.ZERO:
+		want_dir = step  # raasta darwaze se ghoom kar
+	else:
+		want_dir = _avoid(d.normalized())
 	want_speed = speed
+
+
+# navmesh par ho to agle mod ki disha, warna ZERO
+func _nav_step(pos: Vector3) -> Vector3:
+	var map := get_world_3d().navigation_map
+	if NavigationServer3D.map_get_iteration_id(map) == 0:
+		return Vector3.ZERO
+	if path_t <= 0.0:
+		path_t = 0.4
+		path = PackedVector3Array()
+		var near := NavigationServer3D.map_get_closest_point(map, global_position)
+		if _flat_dist(near, global_position) < 0.9 and absf(near.y - global_position.y) < 1.2:
+			path = NavigationServer3D.map_get_path(map, global_position, pos, true)
+	if path.size() == 0 or _flat_dist(path[path.size() - 1], global_position) < 0.8:
+		return Vector3.ZERO
+	for p in path:
+		if _flat_dist(p, global_position) > 0.5:
+			var to: Vector3 = p - global_position
+			to.y = 0.0
+			return to.normalized()
+	return Vector3.ZERO
 
 
 func _avoid(d: Vector3) -> Vector3:
@@ -282,6 +309,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	lock_t -= delta
+	path_t -= delta
 	shot_cd -= delta
 	grenade_cd -= delta
 	cover_cd -= delta
