@@ -711,6 +711,8 @@ func _vehicle_logic(delta: float) -> void:
 		slot_layer.visible = driving == null and not shop_open and alive
 	if driving == null:
 		near_vehicle = null
+		if drive_layer != null and drive_layer.visible:
+			_driving_ui(false)
 		if holder.rotation.x != 0.0 or holder.rotation.z != 0.0:
 			holder.rotation.x = 0.0
 			holder.rotation.z = 0.0
@@ -1012,6 +1014,7 @@ func _exit_vehicle() -> void:
 func _complete_exit(end_pos: Vector3, face_yaw: float) -> void:
 	var v = driving
 	driving = null
+	_driving_ui(false)  # sabse pehle, taaki buttons kabhi atke nahi
 	car_state = ""
 	real_drive = false
 	exiting = false
@@ -1024,7 +1027,8 @@ func _complete_exit(end_pos: Vector3, face_yaw: float) -> void:
 	enter_hop = false
 	enter_comp = false
 	if arm_ik != null:
-		arm_ik.use_gun()
+		if arm_ik.has_method("use_gun"):
+			arm_ik.use_gun()
 		arm_ik.weight = 0.0
 	if ap != null:
 		ap.speed_scale = 1.0
