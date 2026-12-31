@@ -56,7 +56,7 @@ static func build(main: Node3D, body: StaticBody3D, wall: Material) -> void:
 				I._b(body, b, "~leaf", Vector3(sx * 2.4, 0.6, 6.2), Vector3(0.7, 1.2, 0.7), false)
 				_light(body, Vector3(sx * 4.0, 2.6, 1.0), 9.0)
 			I._b(body, b, "out", Vector3(0, 2.95, 6.9), Vector3(3.0, 0.5, 0.2))
-			I._b(body, b, "rug", Vector3(0, 0.02, 2.5), Vector3(2.0, 0.02, 9.0), false)
+			I._b(body, b, "rug", Vector3(0, 0.06, 2.5), Vector3(2.0, 0.02, 9.0), false)
 			I._b(body, b, "wood", Vector3(4.5, 0.55, -3.5), Vector3(4.0, 1.1, 0.8))
 			I._b(body, b, "marble", Vector3(4.5, 1.14, -3.5), Vector3(4.3, 0.08, 1.0), false)
 			I._text(body, "RECEPTION", Vector3(4.5, 2.4, -6.7), 0.0, 0.45, 30.0)
@@ -86,7 +86,7 @@ static func build(main: Node3D, body: StaticBody3D, wall: Material) -> void:
 			for sx in [-4.0, 4.0]:
 				_light(body, Vector3(sx, y + 2.6, 1.5), 8.0)
 		elif f > 1:
-			I._b(body, b, "rug", Vector3(0, y + 0.01, 0), Vector3(17.0, 0.02, 1.2), false)
+			I._b(body, b, "rug", Vector3(0, y + 0.035, 0), Vector3(17.0, 0.02, 1.2), false)
 			for sx in [-4.4, 4.4]:
 				_light(body, Vector3(sx, y + 2.8, 0.0), 7.0)
 			var n := 1
@@ -145,12 +145,12 @@ static func _room(body: StaticBody3D, b: Dictionary, y: float, cx: float, w: flo
 		I._b(body, b, "tile", Vector3(bx + e * (0.45 + jamb * 0.5), mid, s * 2.9), Vector3(jamb, H - 0.16, 0.1))
 	I._b(body, b, "tile", Vector3(bx, y + 2.65, s * 2.9), Vector3(0.9, 0.75, 0.1))
 	Door.make(body, Vector3(bx, y, s * 2.9), 0.9, "bathroom_door.glb", -1.7 * -s)
-	I._b(body, b, "tile", Vector3(bx, y + 0.015, s * 1.95), Vector3(bw, 0.02, 1.85), false)
+	I._b(body, b, "tile", Vector3(bx, y + 0.04, s * 1.95), Vector3(bw, 0.02, 1.85), false)
 	I._b(body, b, "~white", Vector3(left + 0.35, y + 0.22, s * 1.5), Vector3(0.45, 0.44, 0.5))
 	I._b(body, b, "white", Vector3(left + 0.14, y + 0.65, s * 1.5), Vector3(0.14, 0.45, 0.45), false)
 	I._b(body, b, "white", Vector3(left + 0.25, y + 0.85, s * 2.35), Vector3(0.35, 0.15, 0.55))
 	I._b(body, b, "glass", Vector3(left + 0.09, y + 1.5, s * 2.35), Vector3(0.03, 0.7, 0.5), false)
-	I._b(body, b, cl, Vector3(cx + 0.2, y + 0.012, s * 4.2), Vector3(2.4, 0.02, 2.4), false)
+	I._b(body, b, cl, Vector3(cx + 0.2, y + 0.035, s * 4.2), Vector3(2.4, 0.02, 2.4), false)
 	I._b(body, b, "~lamp", Vector3(cx, y + 2.95, s * 3.8), Vector3(0.6, 0.12, 0.6), false)
 	var yaw := PI * 0.5 * s
 	var far := s * 5.65

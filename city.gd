@@ -3,6 +3,7 @@ extends RefCounted
 
 const Interior = preload("res://interior.gd")
 const Hotel = preload("res://hotel.gd")
+const Big = preload("res://big.gd")
 const HALF := 66.0
 const ROADS := [-62.0, -31.0, 0.0, 31.0, 62.0]
 
@@ -207,35 +208,13 @@ static func build(main: Node3D) -> void:
 				main.add_child(hb)
 				Hotel.build(main, hb, walls[1])
 				continue
-			for lot in 4:
-				var x: float = ROADS[bx] + 11.75 + 7.5 * (lot % 2)
-				var z: float = ROADS[bz] + 11.75 + 7.5 * (lot / 2)
-				var floors := rng.randi_range(2, 6)
-				var h := floors * 3.2 + 0.5
-				var size := Vector3(rng.randf_range(6.6, 7.4), h, rng.randf_range(6.6, 7.4))
-
-				var body := StaticBody3D.new()
-				body.collision_layer = 1
-				body.collision_mask = 0
-				body.position = Vector3(x, 0.5, z)
-				if lot < 2:
-					body.rotation.y = PI  # darwaza sadak ki taraf
-				body.set_meta("surf", "stone")
-				main.add_child(body)
-				Interior.build(main, body, size.x, size.z, floors, walls[rng.randi() % walls.size()], rng, (bx + bz + lot) % 3 == 0)
-
-				var top := 0.5 + h
-				ledges.append(Transform3D(Basis.from_scale(Vector3(size.x + 0.3, 1.0, size.z + 0.3)), Vector3(x, top, z)))
-				if rng.randf() < 0.6:
-					tanks.append(Transform3D(Basis(), Vector3(x + 1.5, top + 0.85, z - 1.5)))
-				var side_x := -1.0 if lot % 2 == 0 else 1.0
-				for k in rng.randi_range(1, floors):
-					ac.append(Transform3D(Basis(), Vector3(x + side_x * (size.x * 0.5 + 0.2),
-							0.5 + 3.2 * k + 0.7, z + rng.randf_range(-2.0, 2.0))))
-				awnings.append(Transform3D(Basis(Vector3.FORWARD, side_x * 0.25),
-						Vector3(x + side_x * (size.x * 0.5 + 0.55), 3.2, z)))
-				main.cover_points.append(Vector3(x + side_x * (size.x * 0.5 + 0.9), 0.5, z + size.z * 0.5 + 0.9))
-
+			var bb := StaticBody3D.new()
+			bb.collision_layer = 1
+			bb.collision_mask = 0
+			bb.position = Vector3(ROADS[bx] + 15.5, 0.5, ROADS[bz] + 15.5)
+			bb.set_meta("surf", "stone")
+			main.add_child(bb)
+			Big.build(main, bb, walls[rng.randi() % walls.size()], (bx * 4 + bz) % 6)
 	_many(main, _box(Vector3(1, 0.35, 1)), _flat(Color(0.40, 0.38, 0.35), 0.9), ledges, 0.0)
 	_many(main, _box(Vector3(0.4, 0.55, 0.85)), _flat(Color(0.72, 0.72, 0.70), 0.5, 0.3), ac, 60.0)
 	_many(main, _box(Vector3(1.1, 0.08, 4.6)), _flat(Color(0.32, 0.07, 0.05), 0.85), awnings, 80.0)
