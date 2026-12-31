@@ -133,6 +133,9 @@ func _ready() -> void:
 	cam_pivot.add_child(shoulder)
 	var arm := SpringArm3D.new()
 	arm.spring_length = 3.4
+	var ball := SphereShape3D.new()
+	ball.radius = 0.25
+	arm.shape = ball  # camera deewar ke paar na jaye
 	arm.collision_mask = 1
 	arm.margin = 0.3
 	var ss := SphereShape3D.new()
@@ -509,9 +512,21 @@ func add_shake(a: float) -> void:
 	shake = maxf(shake, a)
 
 
+# sar ke upar chhat hai to andar hain
+func _indoor() -> bool:
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.5, 0), global_position + Vector3(0, 5.0, 0), 1, [get_rid()])
+	var inside := not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	# andar body chaudi, taaki bandook deewar me na ghuse
+	for c in get_children():
+		if c is CollisionShape3D and c.shape is CapsuleShape3D:
+			c.shape.radius = 0.55 if inside else float(c.get_meta("r", c.shape.radius))
+			if not inside:
+				c.set_meta("r", c.shape.radius)
+	return inside
+
 func _process(delta: float) -> void:
 	if spring_arm != null:
-		spring_arm.spring_length = lerpf(spring_arm.spring_length, 7.5 if driving != null else 3.4, minf(1.0, 4.0 * delta))
+		spring_arm.spring_length = lerpf(spring_arm.spring_length, 7.5 if driving != null else (1.8 if _indoor() else 3.4), minf(1.0, 4.0 * delta))
 	if gun != null and driving == null:
 		# AIM pose: goli chalate waqt ya dushman par nishana ho to kunda kandhe par; warna READY (seene ke saamne)
 		var want_aim := 1.0 if (face_cam_t > 0.0 or shooting_t > 0.0 or hud.target_locked) else 0.0
