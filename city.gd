@@ -1,6 +1,8 @@
 extends RefCounted
 # Realistic city: sab kuch code/shader se, koi bahari texture nahi
 
+const Interior = preload("res://interior.gd")
+const Hotel = preload("res://hotel.gd")
 const HALF := 66.0
 const ROADS := [-62.0, -31.0, 0.0, 31.0, 62.0]
 
@@ -195,6 +197,16 @@ static func build(main: Node3D) -> void:
 
 	for bx in 4:
 		for bz in 4:
+			if bx == 2 and bz == 2: # is block me hotel
+				var hb := StaticBody3D.new()
+				hb.collision_layer = 1
+				hb.collision_mask = 0
+				hb.position = Vector3(ROADS[bx] + 15.5, 0.5, ROADS[bz] + 15.5)
+				hb.rotation.y = -PI * 0.5  # darwaza spawn wali sadak ki taraf
+				hb.set_meta("surf", "stone")
+				main.add_child(hb)
+				Hotel.build(main, hb, walls[1])
+				continue
 			for lot in 4:
 				var x: float = ROADS[bx] + 11.75 + 7.5 * (lot % 2)
 				var z: float = ROADS[bz] + 11.75 + 7.5 * (lot / 2)
@@ -205,22 +217,15 @@ static func build(main: Node3D) -> void:
 				var body := StaticBody3D.new()
 				body.collision_layer = 1
 				body.collision_mask = 0
-				body.position = Vector3(x, 0.5 + h * 0.5, z)
+				body.position = Vector3(x, 0.5, z)
+				if lot < 2:
+					body.rotation.y = PI  # darwaza sadak ki taraf
 				body.set_meta("surf", "stone")
-				var cs := CollisionShape3D.new()
-				var bs := BoxShape3D.new()
-				bs.size = size
-				cs.shape = bs
-				body.add_child(cs)
-				var mi := MeshInstance3D.new()
-				mi.mesh = _box(size)
-				mi.material_override = walls[rng.randi() % walls.size()]
-				body.add_child(mi)
 				main.add_child(body)
+				Interior.build(main, body, size.x, size.z, floors, walls[rng.randi() % walls.size()], rng, (bx + bz + lot) % 3 == 0)
 
 				var top := 0.5 + h
 				ledges.append(Transform3D(Basis.from_scale(Vector3(size.x + 0.3, 1.0, size.z + 0.3)), Vector3(x, top, z)))
-				ledges.append(Transform3D(Basis.from_scale(Vector3(size.x + 0.2, 0.6, size.z + 0.2)), Vector3(x, 3.7, z)))
 				if rng.randf() < 0.6:
 					tanks.append(Transform3D(Basis(), Vector3(x + 1.5, top + 0.85, z - 1.5)))
 				var side_x := -1.0 if lot % 2 == 0 else 1.0
@@ -254,6 +259,20 @@ static func build(main: Node3D) -> void:
 	pole.height = 6.0
 	pole.radial_segments = 8
 	_many(main, pole, _flat(Color(0.09, 0.10, 0.11), 0.45, 0.8), poles, 100.0)
+	# khambon ko thos banao
+	var solid := StaticBody3D.new()
+	solid.collision_layer = 1
+	solid.collision_mask = 0
+	solid.set_meta("surf", "stone")
+	for t in poles:
+		var cs := CollisionShape3D.new()
+		var sh := CylinderShape3D.new()
+		sh.radius = 0.18
+		sh.height = 6.0
+		cs.shape = sh
+		cs.position = (t as Transform3D).origin
+		solid.add_child(cs)
+	main.add_child(solid)
 	_many(main, _box(Vector3(1.5, 0.14, 0.3)), _flat(Color(0.2, 0.2, 0.2), 0.4, 0.6), lamps, 100.0)
 
 	_lighting(main)

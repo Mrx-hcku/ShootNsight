@@ -1,0 +1,4 @@
+Low Poly Furniture Pack by Burak Mescioglu (https://sketchfab.com/burakmescioglu)
+License: CC-BY-4.0 http://creativecommons.org/licenses/by/4.0/
+Source: https://sketchfab.com/3d-models/low-poly-furniture-pack-d7f855c7718744b89ad692364596f073
+Changes: colours and placement changed in game.
